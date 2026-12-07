@@ -11,17 +11,18 @@ final class HotKeys {
     @ObservationIgnored private var actions: [UInt32: () -> Void] = [:]
     @ObservationIgnored private var refs: [EventHotKeyRef] = []
     @ObservationIgnored private var installed = false
-
+    @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private var bindings: [(Shortcut, () -> Void)] = []
 
-    /// Replaces all registered hotkeys.
+    /// Replaces all hotkeys. While suspended they are registered later, by `resume`.
     func set(_ bindings: [(Shortcut, () -> Void)]) {
         self.bindings = bindings
-        resume()
+        if !isSuspended { resume() }
     }
 
     /// Temporarily releases all hotkeys (e.g. while recording a new shortcut).
     func suspend() {
+        isSuspended = true
         refs.forEach { UnregisterEventHotKey($0) }
         refs.removeAll()
         actions.removeAll()
@@ -29,6 +30,7 @@ final class HotKeys {
 
     func resume() {
         suspend()
+        isSuspended = false
         let failed = Set(bindings.filter { !register($0.0, action: $0.1) }.map(\.0))
         if failed != unavailable { unavailable = failed }
     }
@@ -38,8 +40,9 @@ final class HotKeys {
         install()
         let id = UInt32(actions.count + 1)
         var ref: EventHotKeyRef?
+        // Without the option macOS never reports a clash, and both apps would act on the keys.
         let status = RegisterEventHotKey(UInt32(s.keyCode), UInt32(s.modifiers), EventHotKeyID(signature: 0x4353_4E50, id: id),
-                                         GetEventDispatcherTarget(), 0, &ref)
+                                         GetEventDispatcherTarget(), OptionBits(kEventHotKeyExclusive), &ref)
         guard status == noErr, let ref else { return false }
         actions[id] = action
         refs.append(ref)

@@ -46,7 +46,7 @@ The only network connection is the update check against GitHub Releases. Updates
 
 ## Size and speed
 
-Measured on an Apple M3, before Accessibility access was granted: 0.003 % CPU over an idle minute, 10.9 MB of memory. The download is 2.9 MB. All figures are in [performance results](docs/perf-results.md), including those not measured yet.
+Measured on an Apple M3, before Accessibility access was granted: 0.004 % CPU over an idle minute, 10.7 MB of memory. The download is 3.1 MB. All figures are in [performance results](docs/perf-results.md), including those not measured yet.
 
 ## Left out on purpose
 

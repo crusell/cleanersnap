@@ -174,14 +174,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc private func showSettings() {
+        OnboardingWindow.shared.stopFloating()
         SettingsWindow.shared.show(updater: updater)
     }
 
     @objc private func checkForUpdates() {
+        OnboardingWindow.shared.stopFloating()
         updater.check()
     }
 
     @objc private func showAbout() {
+        OnboardingWindow.shared.stopFloating()
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel()
     }

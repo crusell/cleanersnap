@@ -26,7 +26,10 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
     func show(_ status: GuideStatus, recheck: @escaping @MainActor () -> Void) {
         Settings.shared.readLaunchAtLogin()
         NSApp.activate()
-        if let window { return window.present() }
+        if let window {
+            window.level = .floating
+            return window.present()
+        }
         recheck()
         let t = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { recheck() } }
         RunLoop.main.add(t, forMode: .common)
@@ -38,6 +41,9 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         w.present()
         window = w
     }
+
+    /// Lets CleanerSnap's other windows open in front of the guide.
+    func stopFloating() { window?.level = .normal }
 
     static func make(_ status: GuideStatus, done: @escaping () -> Void) -> NSWindow {
         let host = NSHostingController(rootView: OnboardingView(status: status, done: done))
@@ -53,6 +59,8 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         return w
     }
 
+    func windowDidBecomeKey(_ notification: Notification) { Settings.shared.readLaunchAtLogin() }
+
     /// Only a close by the user counts; after Relaunch the guide comes back.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         Settings.shared.guideSeen = true
@@ -62,6 +70,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         timer?.invalidate()
         timer = nil
+        window?.giveBackFocus()
         window = nil
     }
 
@@ -137,7 +146,7 @@ private struct OnboardingView: View {
 
     private var tryIt: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Try it").font(.headline)
+            Text("Try it on another window").font(.headline)
             ZoneDiagram().frame(height: 170)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
                 ForEach([[SnapAction.leftHalf, .maximise, .centre], [.rightHalf, .restore, .nextDisplay]], id: \.self) { row in

@@ -41,8 +41,9 @@ import Testing
     }
 
     @Test func recording() {
-        #expect(Shortcut(keyCode: kVK_ANSI_X, modifiers: 0, characters: "x") == nil)
-        #expect(Shortcut(keyCode: kVK_ANSI_X, modifiers: shiftKey, characters: "x") == nil)
+        for tooFew in [0, shiftKey, optionKey, cmdKey, controlKey, optionKey | shiftKey, cmdKey | shiftKey] {
+            #expect(Shortcut(keyCode: kVK_ANSI_X, modifiers: tooFew, characters: "x") == nil)
+        }
         #expect(Shortcut(keyCode: kVK_ANSI_X, modifiers: cmdKey | optionKey, characters: "x") == x)
     }
 
@@ -57,14 +58,14 @@ import Testing
         (kVK_ForwardDelete, "\u{F728}", "⌦", NSDeleteCharacter), (kVK_ANSI_LeftBracket, "å", "Å", 0xE5),
     ])
     func labelsAndMenuKeys(keyCode: Int, characters: String, label: String, menuKey: Int) {
-        let shortcut = Shortcut(keyCode: keyCode, modifiers: cmdKey, characters: characters)
-        #expect(shortcut?.display == "⌘" + label)
+        let shortcut = Shortcut(keyCode: keyCode, modifiers: cmdKey | optionKey, characters: characters)
+        #expect(shortcut?.display == "⌥⌘" + label)
         #expect(shortcut?.menuKey.unicodeScalars.map { Int($0.value) } == [menuKey])
     }
 
     @Test func keysAMenuCannotShow() {
-        #expect(Shortcut(keyCode: 24, modifiers: cmdKey, characters: "")?.display == "⌘Key 24")
-        #expect(Shortcut(keyCode: 24, modifiers: cmdKey, characters: "")?.menuKey == "")
-        #expect(Shortcut(keyCode: kVK_ANSI_Minus, modifiers: cmdKey, characters: "ß")?.menuKey == "ß")
+        #expect(Shortcut(keyCode: 24, modifiers: cmdKey | optionKey, characters: "")?.display == "⌥⌘Key 24")
+        #expect(Shortcut(keyCode: 24, modifiers: cmdKey | optionKey, characters: "")?.menuKey == "")
+        #expect(Shortcut(keyCode: kVK_ANSI_Minus, modifiers: cmdKey | optionKey, characters: "ß")?.menuKey == "ß")
     }
 }

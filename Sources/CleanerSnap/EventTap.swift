@@ -23,11 +23,12 @@ final class EventTap {
     @discardableResult
     func start() -> Bool {
         if let port {
-            if !CGEvent.tapIsEnabled(tap: port) {
-                reset()
-                CGEvent.tapEnable(tap: port, enable: true)
-            }
-            return true
+            if CGEvent.tapIsEnabled(tap: port) { return true }
+            reset()
+            CGEvent.tapEnable(tap: port, enable: true)
+            if CGEvent.tapIsEnabled(tap: port) { return true }
+            // Dead, as after access was revoked and granted again unnoticed.
+            stop()
         }
         let mask = [CGEventType.leftMouseDown, .leftMouseDragged, .leftMouseUp].reduce(0) { $0 | CGEventMask(1) << $1.rawValue }
         guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,

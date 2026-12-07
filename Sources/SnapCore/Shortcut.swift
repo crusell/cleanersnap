@@ -59,9 +59,10 @@ extension Shortcut {
     }()
 
     /// From a key press; `characters` is what the key types without modifiers.
-    /// nil unless ⌘, ⌥ or ⌃ is held, as plain and ⇧-only keys are needed for typing.
+    /// nil unless two of ⌃, ⌥ and ⌘ are held: with fewer, keys type characters (⌥2 is @ on some keyboards)
+    /// or are commands in other apps (⌘W), and a hot key would take them away everywhere.
     public init?(keyCode: Int, modifiers: Int, characters: String) {
-        guard modifiers & (Self.command | Self.option | Self.control) != 0 else { return nil }
+        guard [Self.control, Self.option, Self.command].count(where: { modifiers & $0 != 0 }) >= 2 else { return nil }
         // Dead keys type nothing by themselves, and some letters have no single capital.
         let capital = characters.uppercased()
         let key = capital.count == 1 ? capital : characters.isEmpty ? "Key \(keyCode)" : characters

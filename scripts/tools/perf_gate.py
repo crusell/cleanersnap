@@ -44,7 +44,8 @@ launches = [line["ms"] for line in lines if line.get("bench") == "launch"]
 row("Launch", "median of 10 < 100 ms", launches,
     lambda d: (f"{statistics.median(d):.0f} ms ({min(d):.0f} to {max(d):.0f})", len(d) == 10 and statistics.median(d) < 100))
 row("Drag handler, CPU time per event", "p99 < 20 µs, max < 200 µs", last("handler"),
-    lambda d: (f"p99 {d['p99_us']:.1f} µs, max {d['max_us']:.0f} µs", d["p99_us"] < 20 and d["max_us"] < 200))
+    lambda d: (f"p99 {d['p99_us']:.1f} µs, max {d['max_us']:.0f} µs", d["p99_us"] < 20 and d["max_us"] < 200
+               and d["commits"] == 10_000 and d["previews"] == 20_000))
 row("Preview, until Core Animation has the change", "first and p95 < 8 ms", last("preview"),
     lambda d: (f"first {d['first_ms']:.1f} ms, p95 {d['p95_ms']:.1f} ms, max {d['max_ms']:.1f} ms", d["p95_ms"] < 8 and d["first_ms"] < 8))
 row("Snap", "median < 15 ms, p95 < 40 ms", last("snap"),

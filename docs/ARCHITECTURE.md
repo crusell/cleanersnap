@@ -17,7 +17,6 @@
 - If the button is released before it is decided, the gesture stays open for the next answers and then snaps or is dropped. A new click cancels it.
 - At an edge that leads to another display, the preview waits 150 ms. Releasing before that does not snap.
 - A window that CleanerSnap had snapped is also looked at outside the zones, up to ten times per gesture, so it gets its earlier size back when it is dragged away. That resize comes after the decision, so it is never taken for one by the user.
-
 - macOS can disable the tap. The drag is then dropped, the preview hidden and the tap enabled again. It is also checked after waking, when the session becomes active and when the menu opens.
 
 ## Moving windows

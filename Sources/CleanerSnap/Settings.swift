@@ -48,6 +48,7 @@ final class Settings {
 
     func setLaunchAtLogin(_ on: Bool) {
         if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+        launchesAtLogin = on  // so that a refusal is a change, which turns the switch back
         readLaunchAtLogin()
         // Turned off in System Settings earlier: only the user can allow it again, there.
         if on, SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }

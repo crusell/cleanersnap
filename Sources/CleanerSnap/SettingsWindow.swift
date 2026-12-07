@@ -27,11 +27,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         return w
     }
 
+    /// The user may come back from allowing it in System Settings.
+    func windowDidBecomeKey(_ notification: Notification) { Settings.shared.readLaunchAtLogin() }
+
     /// The hot keys must work again as soon as the user is elsewhere.
     func windowDidResignKey(_ notification: Notification) { ShortcutRecorder.shared.stop() }
 
     func windowWillClose(_ notification: Notification) {
         ShortcutRecorder.shared.stop()
+        window?.giveBackFocus()
         window = nil
     }
 }
@@ -76,7 +80,7 @@ private struct SettingsView: View {
                 Text("Shortcuts")
             } footer: {
                 HStack(alignment: .top) {
-                    Text("Click a shortcut and press the new keys, with ⌃, ⌥ or ⌘. Delete clears it, Escape cancels. Keys that another action has move to the new one.")
+                    Text("Click a shortcut and press the new keys, with at least two of ⌃, ⌥ and ⌘. Delete clears it, Escape cancels. Keys that another action has move to the new one.")
                         .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                     Spacer()
                     Button("Restore Defaults") {
@@ -109,6 +113,11 @@ extension NSWindow {
     func present() {
         makeKeyAndOrderFront(nil)
         orderFrontRegardless()
+    }
+
+    /// For closing: a menu bar app would stay in front without a window, and shortcuts would only beep.
+    func giveBackFocus() {
+        if !NSApp.windows.contains(where: { $0 != self && $0.isVisible && $0.styleMask.contains(.titled) }) { NSApp.hide(nil) }
     }
 
     /// Short screens scroll instead of clipping.
