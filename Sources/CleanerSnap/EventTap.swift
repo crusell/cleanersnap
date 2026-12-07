@@ -102,7 +102,7 @@ final class EventTap {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.apply(self.tracker.dwelt(id)) }
         case .showPreview(let zone): preview.show(zone)
         case .hidePreview: preview.hide()
-        case .restoreSize(let window, let x): mover.restoreSize(of: window, grabbedAt: x)
+        case .restoreSize(let window, let x, let limit): mover.restoreSize(of: window, grabbedAt: x, limit: limit)
         case .commit(let zone, let window):
             mover.drop(window, into: zone)
             DispatchQueue.main.async { self.recheck() }

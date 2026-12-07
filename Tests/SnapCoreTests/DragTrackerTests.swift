@@ -75,7 +75,7 @@ private struct Desk {
         }
     }
     var commits: [SnapAction] { done.compactMap { if case .commit(let zone, _) = $0 { zone.action } else { nil } } }
-    var restores: [CGFloat] { done.compactMap { if case .restoreSize(_, let x) = $0 { x } else { nil } } }
+    var restores: [CGFloat] { done.compactMap { if case .restoreSize(_, let x, _) = $0 { x } else { nil } } }
 }
 
 @Suite struct DragTrackerTests {
@@ -443,6 +443,21 @@ private struct Desk {
         desk.answerAll()
         #expect(desk.commits == [.leftHalf])
         #expect(desk.restores == [756])
+    }
+
+    /// It may have been larger on another display.
+    @Test func restoredSizeIsLimitedToTheDisplayUnderThePointer() {
+        for (x, display) in [(756, .main), (1600, .right)] as [(CGFloat, Display)] {
+            var desk = snapped
+            let start = desk.window!
+            desk.displays = [.main, .right]
+            desk.down(CGPoint(x: 756, y: 45))
+            desk.answerAll()
+            desk.moveWindow(x - 756, 255)
+            desk.drag(x, 300)
+            desk.answerAll()
+            #expect(desk.done == [.restoreSize(start, grabbedAt: 756, limit: display.visible.size)])
+        }
     }
 
     @Test func quickDragAwayStillRestoresTheSize() {

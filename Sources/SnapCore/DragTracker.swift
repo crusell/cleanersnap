@@ -30,8 +30,9 @@ public struct DragTracker {
         case dwell(Int)
         case showPreview(Zone)
         case hidePreview
-        /// The pointer holds the window `grabbedAt` points from its left edge.
-        case restoreSize(DragWindow, grabbedAt: CGFloat)
+        /// The pointer holds the window `grabbedAt` points from its left edge. It may have come from a larger display,
+        /// so it gets no larger than `limit`.
+        case restoreSize(DragWindow, grabbedAt: CGFloat, limit: CGSize)
         case commit(Zone, DragWindow)
     }
 
@@ -183,8 +184,9 @@ public struct DragTracker {
         }
 
         // A window released in a zone goes straight there.
-        if window.isSnapped, !g.isReleased || active == nil {
-            effects.append(.restoreSize(window, grabbedAt: g.start.x - window.frame.minX))
+        if window.isSnapped, !g.isReleased || active == nil,
+           let i = g.displays.index(holding: CGRect(origin: g.point, size: .zero)) {
+            effects.append(.restoreSize(window, grabbedAt: g.start.x - window.frame.minX, limit: g.displays[i].visible.size))
             g.window?.isSnapped = false
         }
         if g.isReleased {

@@ -73,8 +73,8 @@ actor WindowMover {
     }
 
     /// Gives a snapped window that is being dragged away its earlier size.
-    nonisolated func restoreSize(of window: DragWindow, grabbedAt x: CGFloat) {
-        attempt(pid: window.pid) { try $0.restoreSize(of: window, grabbedAt: x) }
+    nonisolated func restoreSize(of window: DragWindow, grabbedAt x: CGFloat, limit: CGSize) {
+        attempt(pid: window.pid) { try $0.restoreSize(of: window, grabbedAt: x, limit: limit) }
     }
 
     /// An app may know a moment later than WindowServer where its window is,
@@ -166,7 +166,7 @@ actor WindowMover {
         return true
     }
 
-    private func restoreSize(of dragged: DragWindow, grabbedAt x: CGFloat) throws -> Bool {
+    private func restoreSize(of dragged: DragWindow, grabbedAt x: CGFloat, limit: CGSize) throws -> Bool {
         let candidates = table.windows(pid: dragged.pid, snappedAt: dragged.frame)
         guard !candidates.isEmpty, let bounds = WindowProbe.frame(of: dragged.id) else { return true }
         // It is moving, so its frame cannot be matched exactly. Windows may have been snapped on top of each other:
@@ -177,14 +177,19 @@ actor WindowMover {
                 && frame.isClose(to: CGRect(origin: frame.origin, size: bounds.size))
                 && hypot(frame.minX - bounds.minX, frame.minY - bounds.minY) < 100
         }
-        guard let window, let earlier = table.earlier(for: window) else { return false }
+        guard let window, let earlier = table.earlier(for: window)?.size else { return false }
         unsettled = unsettled.filter { $0.value.window != window }
         if try isSettable(window, kAXSizeAttribute) {
-            try withoutAnimation(AXUIElementCreateApplication(dragged.pid)) {
-                try set(window, size: earlier.size)
-                guard let now = try frame(of: window) else { return }
-                let before = CGRect(origin: now.origin, size: dragged.frame.size)
-                try set(window, position: CGPoint(x: Placement.dragAway(frame: before, width: now.width, grabbedAt: x), y: now.minY))
+            do {
+                try withoutAnimation(AXUIElementCreateApplication(dragged.pid)) {
+                    try set(window, size: CGSize(width: min(earlier.width, limit.width), height: min(earlier.height, limit.height)))
+                    guard let now = try frame(of: window) else { return }
+                    let before = CGRect(origin: now.origin, size: dragged.frame.size)
+                    try set(window, position: CGPoint(x: Placement.dragAway(frame: before, width: now.width, grabbedAt: x), y: now.minY))
+                }
+            } catch {
+                // Busy resizing, as in `start`. Skipping the app now would lose the drop that may end this drag.
+                return true
             }
         }
         table.remove(window)
