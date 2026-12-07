@@ -20,6 +20,11 @@ actor WindowMover {
         let pid: pid_t
         let target: CGRect
         let display: Display
+        let resizes: Bool
+        /// Only a snap is remembered, with the frame the window had before it.
+        let snapsFrom: CGRect?
+        /// The frame after the first look; nil if the app was too busy to finish the move.
+        var seen: CGRect?
     }
 
     private let queue = DispatchSerialQueue(label: "ax", qos: .userInteractive)
@@ -87,35 +92,51 @@ actor WindowMover {
 
         unsettled = unsettled.filter { $0.value.window != window }
         // Centring, or taking a free window to the next display, is not a snap: dragging it later must not resize it.
-        if Targets.rect(for: action, in: display.visible) != nil || action == .nextDisplay && snappedTo != nil {
-            table.record(window, pid: pid, from: current, to: target)
-        }
-        let resizes = try action != .centre && isSettable(window, kAXSizeAttribute)
-        try withoutAnimation(app) {
-            if resizes {
-                try set(window, position: target.origin)
-                try set(window, size: target.size)
-                try set(window, position: target.origin)
-            } else {
-                try set(window, position: Placement.resolve(actual: current.size, target: target, display: display).origin)
-            }
-        }
-        let move = Move(window: window, pid: pid, target: target, display: display)
-        try place(move)
-        if action == .restore { table.remove(window) }
+        let snaps = Targets.rect(for: action, in: display.visible) != nil || action == .nextDisplay && snappedTo != nil
+        var move = Move(window: window, pid: pid, target: target, display: display,
+                        resizes: try action != .centre && isSettable(window, kAXSizeAttribute), snapsFrom: snaps ? current : nil)
+        // It answered until now, so a timeout here means it is busy resizing. The second look finishes the move.
+        move.seen = try? put(move)
+        if action == .restore, move.seen != nil { table.remove(window) }
         lookAgain(at: move)
         return true
     }
 
-    /// Puts a window that took another size than the target's where that size belongs.
-    private func place(_ move: Move) throws {
-        guard var frame = try frame(of: move.window) else { return }
-        let origin = Placement.resolve(actual: frame.size, target: move.target, display: move.display).origin
-        if frame.origin != origin {
-            try withoutAnimation(AXUIElementCreateApplication(move.pid)) { try set(move.window, position: origin) }
-            frame = try self.frame(of: move.window) ?? frame
+    /// Moves the window and returns the frame it took.
+    private func put(_ move: Move) throws -> CGRect? {
+        let window = move.window, target = move.target
+        var result: CGRect?
+        try withoutAnimation(AXUIElementCreateApplication(move.pid)) {
+            if move.resizes {
+                try set(window, position: target.origin)
+                try set(window, size: target.size)
+                try set(window, position: target.origin)
+                // The size may have been limited by the display the window was on until now.
+                // AppKit always stops 1 pt above the Dock, which is not worth another resize.
+                if let size = try frame(of: window)?.size,
+                   abs(size.width - target.width) > 2 || abs(size.height - target.height) > 2 {
+                    try set(window, size: target.size)
+                }
+            }
+            result = try frame(of: window).map { try align($0, move) }
         }
-        table.settle(move.window, at: frame)
+        if let result, let from = move.snapsFrom {
+            table.record(window, pid: move.pid, from: from, to: target)
+            table.settle(window, at: result)
+        }
+        return result
+    }
+
+    /// Puts a window that took another size than the target's where that size belongs.
+    private func align(_ frame: CGRect, _ move: Move) throws -> CGRect {
+        let origin = origin(for: frame, move)
+        if frame.origin == origin { return frame }
+        try set(move.window, position: origin)
+        return try self.frame(of: move.window) ?? frame
+    }
+
+    private func origin(for frame: CGRect, _ move: Move) -> CGPoint {
+        Placement.resolve(actual: frame.size, target: move.target, display: move.display).origin
     }
 
     /// Some apps change size a moment after they were asked to.
@@ -126,9 +147,20 @@ actor WindowMover {
         queue.asyncAfter(deadline: .now() + 0.1) {
             self.assumeIsolated { mover in
                 guard let move = mover.unsettled.removeValue(forKey: id) else { return }
-                _ = mover.answering(move.pid) { try mover.place(move) }
+                _ = mover.answering(move.pid) { try mover.settle(move) }
             }
         }
+    }
+
+    private func settle(_ move: Move) throws {
+        guard let seen = move.seen else { return _ = try put(move) }
+        guard var frame = try frame(of: move.window), frame != seen else { return }
+        if frame.size != seen.size {
+            try withoutAnimation(AXUIElementCreateApplication(move.pid)) { frame = try align(frame, move) }
+        } else if frame.origin != origin(for: frame, move) {
+            return  // The user is already dragging it.
+        }
+        if move.snapsFrom != nil { table.settle(move.window, at: frame) }
     }
 
     /// Apps with this attribute on, set by assistive tools, animate every step of a move.

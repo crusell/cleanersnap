@@ -97,14 +97,14 @@ enum Bench {
         }
 
         let displays = Displays.current()
-        let keepsSize = arguments.contains("--fixed") || arguments.contains("--min")
-        // The extra halves go through the whole cycle.
-        let actions = ([.leftHalf, .leftHalf, .leftHalf] + SnapAction.allCases).filter { $0 != .nextDisplay || displays.count > 1 }
+        let least = argument(after: "--min")?.split(separator: "x").compactMap { Double($0) } ?? [0, 0]
+        // The extra halves go through the whole cycle, which starts over after Centre.
+        let actions = ([.leftHalf, .centre, .leftHalf, .leftHalf, .leftHalf] + SnapAction.allCases)
+            .filter { $0 != .nextDisplay || displays.count > 1 }
         var times: [Double] = []
         var failures: [String] = []
         for _ in 1...20 {
-            let start = bounds(pid: pid) ?? .zero
-            var snappedTo: CGRect?
+            var snappedTo: CGRect?, earlier: CGRect?
             for action in actions {
                 let before = bounds(pid: pid) ?? .zero
                 let (outcome, ms) = await perform(action, pid: pid, with: mover)
@@ -112,13 +112,17 @@ enum Bench {
                 try? await Task.sleep(for: .milliseconds(150))  // past the mover's second look
                 let after = bounds(pid: pid) ?? .zero
                 guard let (target, display) = Targets.destination(for: action, frame: before, snappedTo: snappedTo,
-                                                                  earlier: start, displays: displays) else { continue }
-                let placed = Placement.resolve(actual: after.size, target: target, display: display)
-                if outcome != .moved || !after.isClose(to: keepsSize ? placed : target, tolerance: 1)
+                                                                  earlier: earlier, displays: displays) else { continue }
+                let size = arguments.contains("--fixed") ? before.size
+                    : CGSize(width: max(target.width, least[0]), height: max(target.height, least[1]))
+                let wanted = Placement.resolve(actual: size, target: target, display: display)
+                if outcome != .moved || !after.isClose(to: wanted, tolerance: 1)
                     || !display.visible.contains(after) {
-                    failures.append("\(action) \(outcome): \(before) to \(after), wanted \(target)")
+                    failures.append("\(action) \(outcome): \(before) to \(after), wanted \(wanted)")
                 }
-                snappedTo = Targets.rect(for: action, in: display.visible) == nil ? nil : target
+                let snaps = Targets.rect(for: action, in: display.visible) != nil
+                if snaps, snappedTo == nil { earlier = before }
+                snappedTo = snaps ? target : nil
             }
         }
         if arguments.contains("--enhanced") {
