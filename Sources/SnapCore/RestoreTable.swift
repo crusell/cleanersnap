@@ -47,8 +47,14 @@ public struct RestoreTable<Window: Equatable> {
         entries.first { $0.window == window && $0.snapped.isClose(to: frame) }?.earlier
     }
 
-    public func hasEntries(pid: pid_t) -> Bool {
-        entries.contains { $0.pid == pid }
+    /// The app's windows that were snapped to `frame`. More than one if they lie on top of each other.
+    public func windows(pid: pid_t, snappedAt frame: CGRect) -> [Window] {
+        entries.filter { $0.pid == pid && $0.snapped.isClose(to: frame) }.map(\.window)
+    }
+
+    /// Where every remembered window was snapped.
+    public var snapped: [(pid: pid_t, frame: CGRect)] {
+        entries.map { ($0.pid, $0.snapped) }
     }
 
     public mutating func remove(_ window: Window) {

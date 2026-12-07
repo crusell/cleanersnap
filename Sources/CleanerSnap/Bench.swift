@@ -5,6 +5,8 @@ import SnapCore
 ///   --check-access
 ///   --bench-launch
 ///   --bench-idle <seconds>
+///   --bench-handler
+///   --bench-preview
 ///   --bench-snap [--min WxH] [--fixed] [--enhanced] [--hang] [--fixture <path to SnapFixture>]
 enum Bench {
     private static let arguments = CommandLine.arguments
@@ -19,6 +21,10 @@ enum Bench {
             finish(["bench": "launch", "ms": Date.now.timeIntervalSince(processStart()) * 1000, "trusted": trusted])
         } else if let seconds = argument(after: "--bench-idle").flatMap(Double.init) {
             Task { await idle(seconds: seconds, trusted: trusted) }
+        } else if arguments.contains("--bench-handler") {
+            handler()
+        } else if arguments.contains("--bench-preview") {
+            Task { await preview() }
         } else if arguments.contains("--bench-snap") {
             guard trusted else { finish(["bench": "snap", "trusted": false, "skipped": true]) }
             Task { await snap() }
@@ -67,6 +73,78 @@ enum Bench {
         finish(["bench": "idle", "seconds": seconds, "trusted": trusted, "cpu_percent": cpu / seconds * 100,
                 "wakeups": b.ri_pkg_idle_wkups + b.ri_interrupt_wkups - a.ri_pkg_idle_wkups - a.ri_interrupt_wkups,
                 "footprint_mb": Double(a.ri_phys_footprint) / 1_048_576])
+    }
+
+    // MARK: Dragging
+
+    /// A million events through the event tap's handler. No tap is created, and the answers are made up.
+    private static func handler() {
+        let tap = EventTap(mover: WindowMover())
+        let display = Display(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                              visible: CGRect(x: 0, y: 33, width: 1512, height: 879))
+        let window = DragWindow(id: 1, pid: 1, frame: CGRect(x: 400, y: 300, width: 600, height: 400), isSnapped: false)
+        var previews = 0, commits = 0
+        tap.perform = { effect in
+            switch effect {
+            case .find(_, let gesture): tap.found(window, displays: [display], gesture: gesture)
+            case .look(_, let gesture): tap.looked(window.frame.offsetBy(dx: 50, dy: 0), displays: [display], gesture: gesture)
+            case .showPreview: previews += 1
+            case .commit: commits += 1
+            default: break
+            }
+        }
+        // From the title bar to the left edge, up along it and into the corner.
+        let path = (0..<98).map { CGPoint(x: max(0, 700 - 10 * Double($0)), y: $0 < 70 ? 310 : 310 - 10 * Double($0 - 69)) }
+        let events = ([(.leftMouseDown, path[0])] + path.map { (.leftMouseDragged, $0) } + [(.leftMouseUp, path[97])])
+            .map { (type: CGEventType, point: CGPoint) in
+                (type, CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)!)
+            }
+        var times: [UInt64] = []
+        times.reserveCapacity(1_000_000)
+        for _ in 1...10_000 {
+            for (type, event) in events {
+                // Time on the CPU, as the Mac may be busy with something else.
+                let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                tap.handle(type, event)
+                times.append(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
+            }
+        }
+        times.sort()
+        let p99 = Double(times[times.count * 99 / 100]) / 1000, most = Double(times.last!) / 1000
+        finish(["bench": "handler", "events": times.count, "median_us": Double(times[times.count / 2]) / 1000, "p99_us": p99,
+                "max_us": most, "previews": previews, "commits": commits],
+               ok: p99 < 20 && most < 200 && commits == 10_000 && previews == 20_000)
+    }
+
+    /// Shows, moves and hides the real preview 200 times. Each time runs until Core Animation has the change.
+    private static func preview() async {
+        guard let display = Displays.current().first else { finish(["bench": "preview", "error": "no display"], ok: false) }
+        func time(_ body: () -> Void) -> Double {
+            let start = ContinuousClock.now
+            body()
+            CATransaction.flush()
+            return (ContinuousClock.now - start) / .milliseconds(1)
+        }
+        func zone(_ action: SnapAction) -> Zone { Zone(action: action, display: display, needsDwell: false) }
+        var panel: PreviewPanel!
+        let first = time {
+            panel = PreviewPanel()
+            panel.show(zone(.leftHalf))
+        }
+        panel.hide()
+        var times: [Double] = []
+        for _ in 1...200 {
+            try? await Task.sleep(for: .milliseconds(15))
+            times.append(time { panel.show(zone(.leftHalf)) })
+            try? await Task.sleep(for: .milliseconds(15))
+            times.append(time { panel.show(zone(.topLeft)) })
+            try? await Task.sleep(for: .milliseconds(15))
+            times.append(time { panel.hide() })
+        }
+        times.sort()
+        let p95 = times[times.count * 95 / 100]
+        finish(["bench": "preview", "first_ms": first, "median_ms": times[times.count / 2], "p95_ms": p95, "max_ms": times.last!],
+               ok: p95 < 8 && first < 8)
     }
 
     // MARK: Snapping

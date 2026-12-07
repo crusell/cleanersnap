@@ -1,6 +1,7 @@
 import ApplicationServices
 import Dispatch
 import SnapCore
+import Synchronization
 
 /// Moves other apps' windows through Accessibility. Those calls wait for the other app,
 /// so they all run on this actor's own queue and never on the main thread.
@@ -30,7 +31,14 @@ actor WindowMover {
     private let queue = DispatchSerialQueue(label: "ax", qos: .userInteractive)
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
-    private var table = RestoreTable<AXUIElement>()
+    private var table = RestoreTable<AXUIElement>() {
+        didSet {
+            let frames = table.snapped
+            snapped.withLock { $0 = frames }
+        }
+    }
+    /// A copy of where windows were snapped, for `isSnapped`.
+    private let snapped = Mutex<[(pid: pid_t, frame: CGRect)]>([])
     /// Apps that did not answer, left alone until the given time.
     private var skipped: [pid_t: ContinuousClock.Instant] = [:]
     /// Moves waiting for their second look, by number.
@@ -50,6 +58,34 @@ actor WindowMover {
                 guard .now - asked < .seconds(1) else { return done(.stale) }
                 let moved = mover.answering(pid) { try mover.move(action, pid: pid, displays: displays) }
                 done(moved == true ? .moved : .cannotMove)
+            }
+        }
+    }
+
+    /// Whether a window of the app at this frame was probably put there by CleanerSnap. Answers at once, on any thread.
+    nonisolated func isSnapped(pid: pid_t, at frame: CGRect) -> Bool {
+        snapped.withLock { $0.contains { $0.pid == pid && $0.frame.isClose(to: frame) } }
+    }
+
+    /// Puts a window that was just dragged to an edge where it belongs.
+    nonisolated func drop(_ window: DragWindow, into zone: Zone) {
+        attempt(pid: window.pid) { try $0.drop(window, into: zone) }
+    }
+
+    /// Gives a snapped window that is being dragged away its earlier size.
+    nonisolated func restoreSize(of window: DragWindow, grabbedAt x: CGFloat) {
+        attempt(pid: window.pid) { try $0.restoreSize(of: window, grabbedAt: x) }
+    }
+
+    /// An app may know a moment later than WindowServer where its window is,
+    /// so a body that returns false is tried again, five times in all.
+    private nonisolated func attempt(pid: pid_t, tries: Int = 5, delay: Double = 0,
+                                     _ body: @escaping @Sendable (isolated WindowMover) throws -> Bool) {
+        let due = DispatchTime.now() + delay
+        queue.asyncAfter(deadline: due) {
+            self.assumeIsolated { mover in
+                guard .now() < due + 1, mover.answering(pid, { try body(mover) }) == false, tries > 1 else { return }
+                mover.attempt(pid: pid, tries: tries - 1, delay: 0.02, body)
             }
         }
     }
@@ -81,24 +117,77 @@ actor WindowMover {
     private func move(_ action: SnapAction, pid: pid_t, displays: [Display]) throws -> Bool {
         let app = AXUIElementCreateApplication(pid)
         guard let window: AXUIElement = try value(app, kAXFocusedWindowAttribute),
-              try value(window, kAXSubroleAttribute) == kAXStandardWindowSubrole,
-              try value(window, "AXFullScreen") != true,
-              try isSettable(window, kAXPositionAttribute),
-              let current = try frame(of: window) else { return false }
+              try isMovable(window), let current = try frame(of: window) else { return false }
         let snappedTo = table.target(for: window, at: current)
         guard let (target, display) = Targets.destination(for: action, frame: current, snappedTo: snappedTo,
                                                           earlier: table.earlier(for: window), displays: displays)
         else { return false }
 
-        unsettled = unsettled.filter { $0.value.window != window }
         // Centring, or taking a free window to the next display, is not a snap: dragging it later must not resize it.
         let snaps = Targets.rect(for: action, in: display.visible) != nil || action == .nextDisplay && snappedTo != nil
-        var move = Move(window: window, pid: pid, target: target, display: display,
+        let move = Move(window: window, pid: pid, target: target, display: display,
                         resizes: try action != .centre && isSettable(window, kAXSizeAttribute), snapsFrom: snaps ? current : nil)
+        if start(move), action == .restore { table.remove(window) }
+        return true
+    }
+
+    private func isMovable(_ window: AXUIElement) throws -> Bool {
+        try value(window, kAXSubroleAttribute) == kAXStandardWindowSubrole && value(window, "AXFullScreen") != true
+            && isSettable(window, kAXPositionAttribute)
+    }
+
+    /// False if the app was too busy to finish the move now.
+    @discardableResult
+    private func start(_ move: Move) -> Bool {
+        var move = move
+        unsettled = unsettled.filter { $0.value.window != move.window }
         // It answered until now, so a timeout here means it is busy resizing. The second look finishes the move.
         move.seen = try? put(move)
-        if action == .restore, move.seen != nil { table.remove(window) }
         lookAgain(at: move)
+        return move.seen != nil
+    }
+
+    private func drop(_ dragged: DragWindow, into zone: Zone) throws -> Bool {
+        guard let target = Targets.rect(for: zone.action, in: zone.display.visible),
+              let bounds = WindowProbe.frame(of: dragged.id) else { return true }
+        let app = AXUIElementCreateApplication(dragged.pid)
+        let focused: AXUIElement? = try value(app, kAXFocusedWindowAttribute)
+        var window = focused
+        if try focused.flatMap({ try frame(of: $0) })?.isClose(to: bounds) != true {
+            let all: [AXUIElement] = try value(app, kAXWindowsAttribute) ?? []
+            window = try all.first { try frame(of: $0)?.isClose(to: bounds) == true }
+        }
+        guard let window else { return false }
+        guard try isMovable(window) else { return true }
+        // Flicked from one snap to another, it never got its earlier size back, so that is still the one to remember.
+        let from = table.earlier(for: window, at: dragged.frame) ?? bounds
+        start(Move(window: window, pid: dragged.pid, target: target, display: zone.display,
+                   resizes: try isSettable(window, kAXSizeAttribute), snapsFrom: from))
+        return true
+    }
+
+    private func restoreSize(of dragged: DragWindow, grabbedAt x: CGFloat) throws -> Bool {
+        let candidates = table.windows(pid: dragged.pid, snappedAt: dragged.frame)
+        guard !candidates.isEmpty, let bounds = WindowProbe.frame(of: dragged.id) else { return true }
+        // It is moving, so its frame cannot be matched exactly. Windows may have been snapped on top of each other:
+        // the dragged one is the one that has left.
+        let window = try candidates.first {
+            guard let frame = try frame(of: $0) else { return false }
+            return !frame.isClose(to: dragged.frame)
+                && frame.isClose(to: CGRect(origin: frame.origin, size: bounds.size))
+                && hypot(frame.minX - bounds.minX, frame.minY - bounds.minY) < 100
+        }
+        guard let window, let earlier = table.earlier(for: window) else { return false }
+        unsettled = unsettled.filter { $0.value.window != window }
+        if try isSettable(window, kAXSizeAttribute) {
+            try withoutAnimation(AXUIElementCreateApplication(dragged.pid)) {
+                try set(window, size: earlier.size)
+                guard let now = try frame(of: window) else { return }
+                let before = CGRect(origin: now.origin, size: dragged.frame.size)
+                try set(window, position: CGPoint(x: Placement.dragAway(frame: before, width: now.width, grabbedAt: x), y: now.minY))
+            }
+        }
+        table.remove(window)
         return true
     }
 

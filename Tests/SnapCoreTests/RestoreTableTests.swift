@@ -76,9 +76,21 @@ import Testing
         table.record(3, pid: 20, from: free, to: left)
         table.remove(1)
         #expect(table.earlier(for: 1) == nil)
-        #expect(table.hasEntries(pid: 10))
+        #expect(table.snapped.contains { $0.pid == 10 })
         table.removeAll(pid: 10)
-        #expect(!table.hasEntries(pid: 10))
+        #expect(!table.snapped.contains { $0.pid == 10 })
         #expect(table.earlier(for: 3) == free)
+    }
+
+    @Test func findsTheWindowsSnappedAtAFrame() {
+        var table = RestoreTable<Int>()
+        table.record(1, pid: 10, from: free, to: left)
+        table.record(2, pid: 10, from: free, to: left)
+        table.record(3, pid: 10, from: free, to: right)
+        table.record(4, pid: 11, from: free, to: left)
+        table.settle(2, at: right)
+        #expect(table.windows(pid: 10, snappedAt: left) == [1])
+        #expect(table.windows(pid: 10, snappedAt: right) == [2, 3])
+        #expect(table.windows(pid: 11, snappedAt: right).isEmpty)
     }
 }

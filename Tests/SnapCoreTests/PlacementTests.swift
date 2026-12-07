@@ -63,4 +63,11 @@ private func resolve(_ action: SnapAction, _ w: CGFloat, _ h: CGFloat, _ display
         #expect(offRight.width == 960)
         #expect(Placement.nextDisplay(frame: rect(-500, -100, 3000, 2000), from: .main, to: .above) == Display.above.visible)
     }
+
+    @Test func dragAwayKeepsThePointerAtTheSamePartOfTheTitleBar() {
+        // Held in the middle, at the left end and at three quarters.
+        #expect(Placement.dragAway(frame: rect(0, 40, 1500, 900), width: 600, grabbedAt: 750) == 450)
+        #expect(Placement.dragAway(frame: rect(-20, 40, 1500, 900), width: 600, grabbedAt: 0) == -20)
+        #expect(Placement.dragAway(frame: rect(100, 40, 400, 900), width: 800, grabbedAt: 300) == -200)
+    }
 }

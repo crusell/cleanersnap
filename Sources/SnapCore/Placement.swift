@@ -34,6 +34,12 @@ public enum Placement {
         return clamp(r, into: b)
     }
 
+    /// Where a dragged window that went from `frame` to another width belongs,
+    /// so that the pointer holds it at the same part of its title bar.
+    public static func dragAway(frame: CGRect, width: CGFloat, grabbedAt x: CGFloat) -> CGFloat {
+        (frame.minX + x * (1 - width / frame.width)).rounded()
+    }
+
     /// Moves `r` inside `v`. If it is too large, its top left corner is the part that stays visible.
     private static func clamp(_ r: CGRect, into v: CGRect) -> CGRect {
         CGRect(x: max(v.minX, min(r.minX, v.maxX - r.width)), y: max(v.minY, min(r.minY, v.maxY - r.height)),
