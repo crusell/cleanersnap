@@ -5,7 +5,7 @@
 **Window snapping for macOS: drag to an edge or press a shortcut.**
 A small menu bar app for macOS 26 and later. A window takes a half, a third, a quarter or the whole screen.
 
-**[⬇ Download CleanerSnap for macOS](https://github.com/crusell/cleanersnap/releases/latest/download/CleanerSnap.dmg)** · notarised, universal, macOS 26+
+Version 0.1.0 is being tested and has no download yet. Until then, [build it from source](#build-from-source).
 
 ## Drag a window
 
