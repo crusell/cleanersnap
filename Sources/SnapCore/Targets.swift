@@ -19,6 +19,7 @@ public enum Targets {
     }
 
     /// As `rect(for:in:)`, but repeating a left or right half goes half, two thirds, one third, half.
+    /// `current` is `RestoreTable.target(for:at:)` if there is one, otherwise the window's frame.
     public static func cycle(current: CGRect, action: SnapAction, display: Display) -> CGRect? {
         let visible = display.visible
         let steps: [CGRect]

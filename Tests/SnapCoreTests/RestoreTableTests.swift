@@ -24,6 +24,41 @@ import Testing
         #expect(table.earlier(for: 1) == moved)
     }
 
+    /// The app changes the size once more after the snap was recorded.
+    @Test func settlingLateKeepsTheFirstFrame() {
+        var table = RestoreTable<Int>()
+        table.record(1, pid: 10, from: free, to: left)
+        table.record(1, pid: 10, from: left, to: right)
+        table.settle(1, at: rect(762, 33, 750, 879))
+        table.settle(1, at: rect(772, 33, 740, 870))
+        #expect(table.earlier(for: 1, at: right) == nil)
+        table.record(1, pid: 10, from: rect(772, 33, 740, 870), to: left)
+        #expect(table.earlier(for: 1) == free)
+    }
+
+    /// Minimum width 900 (half and third look the same), size steps, and a fixed size.
+    @Test(arguments: [
+        { CGSize(width: max(900, $0.width), height: $0.height) },
+        { CGSize(width: ($0.width / 25).rounded(.down) * 25, height: ($0.height / 30).rounded(.down) * 30) },
+        { _ in CGSize(width: 300, height: 200) },
+    ] as [@Sendable (CGSize) -> CGSize], [SnapAction.leftHalf, .rightHalf])
+    func halvesCycleForWindowsThatRefuseTheSize(taken: @Sendable (CGSize) -> CGSize, action: SnapAction) throws {
+        var table = RestoreTable<Int>()
+        var frame = free
+        var widths: [CGFloat] = []
+        for _ in 1...4 {
+            let current = table.target(for: 1, at: frame) ?? frame
+            let target = try #require(Targets.cycle(current: current, action: action, display: .main))
+            table.record(1, pid: 10, from: frame, to: target)
+            frame = Placement.resolve(actual: taken(target.size), target: target, display: .main)
+            table.settle(1, at: frame)
+            widths.append(target.width)
+        }
+        #expect(widths == [756, 1008, 504, 756])
+        #expect(table.earlier(for: 1, at: frame) == free)
+        #expect(table.target(for: 1, at: free) == nil)
+    }
+
     @Test func keepsTheFiftyNewest() {
         var table = RestoreTable<Int>()
         for i in 1...50 { table.record(i, pid: 10, from: free, to: left) }
