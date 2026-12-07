@@ -32,6 +32,27 @@ public enum Targets {
         return steps[(i + 1) % steps.count]
     }
 
+    /// Where any action puts a window that is at `frame`, and on which display; nil if there is nothing to do.
+    /// `snappedTo` is `RestoreTable.target(for:at:)`, `earlier` is `RestoreTable.earlier(for:)`.
+    public static func destination(for action: SnapAction, frame: CGRect, snappedTo: CGRect?, earlier: CGRect?,
+                                   displays: [Display]) -> (rect: CGRect, display: Display)? {
+        guard let i = displays.index(holding: frame) else { return nil }
+        switch action {
+        case .restore:
+            // The display it was on may be gone or smaller now, so it is fitted into the one nearest to it.
+            guard let earlier, let j = displays.index(holding: earlier) else { return nil }
+            return (Placement.nextDisplay(frame: earlier, from: displays[j], to: displays[j]), displays[j])
+        case .centre:
+            return (Placement.centre(frame.size, in: displays[i]), displays[i])
+        case .nextDisplay:
+            guard displays.count > 1 else { return nil }
+            let next = displays[(i + 1) % displays.count]
+            return (Placement.nextDisplay(frame: snappedTo ?? frame, from: displays[i], to: next), next)
+        default:
+            return cycle(current: snappedTo ?? frame, action: action, display: displays[i]).map { ($0, displays[i]) }
+        }
+    }
+
     /// Rounds the edges, not the sizes, so neighbours meet without a gap or an overlap.
     private static func cut(_ r: CGRect, x x0: CGFloat, _ x1: CGFloat, y y0: CGFloat = 0, _ y1: CGFloat = 1) -> CGRect {
         CGRect(left: r.minX + r.width * x0, top: r.minY + r.height * y0,

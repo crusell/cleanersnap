@@ -1,0 +1,175 @@
+import AppKit
+import SnapCore
+
+/// Hidden flags that measure the real app, print one JSON line and exit.
+///   --check-access
+///   --bench-launch
+///   --bench-idle <seconds>
+///   --bench-snap [--min WxH] [--fixed] [--enhanced] [--hang] [--fixture <path to SnapFixture>]
+enum Bench {
+    private static let arguments = CommandLine.arguments
+
+    static func checkAccess() {
+        if arguments.contains("--check-access") { finish(["trusted": AXIsProcessTrusted()]) }
+    }
+
+    /// Called at the end of launching.
+    static func launched(trusted: Bool) {
+        if arguments.contains("--bench-launch") {
+            finish(["bench": "launch", "ms": Date.now.timeIntervalSince(processStart()) * 1000, "trusted": trusted])
+        } else if let seconds = argument(after: "--bench-idle").flatMap(Double.init) {
+            Task { await idle(seconds: seconds, trusted: trusted) }
+        } else if arguments.contains("--bench-snap") {
+            guard trusted else { finish(["bench": "snap", "trusted": false, "skipped": true]) }
+            Task { await snap() }
+        }
+    }
+
+    private static func argument(after flag: String) -> String? {
+        guard let i = arguments.firstIndex(of: flag), i + 1 < arguments.count else { return nil }
+        return arguments[i + 1]
+    }
+
+    private static func finish(_ result: [String: Any], ok: Bool = true) -> Never {
+        let data = try! JSONSerialization.data(withJSONObject: result, options: .sortedKeys)
+        print(String(decoding: data, as: UTF8.self))
+        exit(ok ? 0 : 1)
+    }
+
+    // MARK: Launch and idle
+
+    private static func processStart() -> Date {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        sysctl(&name, 4, &info, &size, nil, 0)
+        let start = info.kp_proc.p_un.__p_starttime
+        return Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1e6)
+    }
+
+    private static func usage() -> rusage_info_v4 {
+        var info = rusage_info_v4()
+        withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { _ = proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
+        }
+        return info
+    }
+
+    private static func idle(seconds: Double, trusted: Bool) async {
+        try? await Task.sleep(for: .seconds(5))  // let launching settle
+        let a = usage()
+        try? await Task.sleep(for: .seconds(seconds))
+        let b = usage()
+        var timebase = mach_timebase_info()
+        mach_timebase_info(&timebase)
+        let ticks = Double(b.ri_user_time + b.ri_system_time - a.ri_user_time - a.ri_system_time)
+        let cpu = ticks * Double(timebase.numer) / Double(timebase.denom) / 1e9
+        finish(["bench": "idle", "seconds": seconds, "trusted": trusted, "cpu_percent": cpu / seconds * 100,
+                "wakeups": b.ri_pkg_idle_wkups + b.ri_interrupt_wkups - a.ri_pkg_idle_wkups - a.ri_interrupt_wkups,
+                "footprint_mb": Double(a.ri_phys_footprint) / 1_048_576])
+    }
+
+    // MARK: Snapping
+
+    /// Starts SnapFixture and moves its window only, checking the result with WindowServer.
+    private static func snap() async {
+        let fixture = Process()
+        fixture.executableURL = argument(after: "--fixture").map { URL(filePath: $0) }
+            ?? Bundle.main.executableURL!.deletingLastPathComponent().appending(path: "SnapFixture")
+        fixture.arguments = Array(arguments.dropFirst())
+        do { try fixture.run() } catch { finish(["bench": "snap", "error": "\(error)"], ok: false) }
+        let pid = fixture.processIdentifier
+        func end(_ result: [String: Any], ok: Bool) -> Never {
+            kill(pid, SIGKILL)  // a hung fixture ignores anything softer
+            finish(result.merging(["bench": "snap", "trusted": true, "ok": ok]) { $1 }, ok: ok)
+        }
+        for _ in 1...50 where bounds(pid: pid) == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        try? await Task.sleep(for: .seconds(1))
+        guard bounds(pid: pid) != nil else { end(["error": "no fixture window"], ok: false) }
+
+        let mover = WindowMover()
+        if arguments.contains("--hang") {
+            let stall = Stall()
+            let (outcome, ms) = await perform(.leftHalf, pid: pid, with: mover)
+            let longest = stall.stop()
+            end(["outcome": outcome.rawValue, "abandoned_ms": ms, "main_stall_ms": longest],
+                ok: outcome == .cannotMove && ms < 500 && longest < 5)
+        }
+
+        let displays = Displays.current()
+        let keepsSize = arguments.contains("--fixed") || arguments.contains("--min")
+        // The extra halves go through the whole cycle.
+        let actions = ([.leftHalf, .leftHalf, .leftHalf] + SnapAction.allCases).filter { $0 != .nextDisplay || displays.count > 1 }
+        var times: [Double] = []
+        var failures: [String] = []
+        for _ in 1...20 {
+            let start = bounds(pid: pid) ?? .zero
+            var snappedTo: CGRect?
+            for action in actions {
+                let before = bounds(pid: pid) ?? .zero
+                let (outcome, ms) = await perform(action, pid: pid, with: mover)
+                times.append(ms)
+                try? await Task.sleep(for: .milliseconds(150))  // past the mover's second look
+                let after = bounds(pid: pid) ?? .zero
+                guard let (target, display) = Targets.destination(for: action, frame: before, snappedTo: snappedTo,
+                                                                  earlier: start, displays: displays) else { continue }
+                let placed = Placement.resolve(actual: after.size, target: target, display: display)
+                if outcome != .moved || !after.isClose(to: keepsSize ? placed : target, tolerance: 1)
+                    || !display.visible.contains(after) {
+                    failures.append("\(action) \(outcome): \(before) to \(after), wanted \(target)")
+                }
+                snappedTo = Targets.rect(for: action, in: display.visible) == nil ? nil : target
+            }
+        }
+        if arguments.contains("--enhanced") {
+            var value: CFTypeRef?
+            AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), "AXEnhancedUserInterface" as CFString, &value)
+            if value as? Bool != true { failures.append("AXEnhancedUserInterface was not put back") }
+        }
+        times.sort()
+        end(["moves": times.count, "median_ms": times[times.count / 2], "p95_ms": times[times.count * 95 / 100],
+             "failed": failures.count, "failures": Array(failures.prefix(5))], ok: failures.isEmpty)
+    }
+
+    /// Milliseconds from asking to the mover's last call to the app returning.
+    private static func perform(_ action: SnapAction, pid: pid_t, with mover: WindowMover) async -> (WindowMover.Outcome, Double) {
+        let start = ContinuousClock.now
+        return await withCheckedContinuation { continuation in
+            mover.perform(action, pid: pid, displays: Displays.current()) { outcome in
+                continuation.resume(returning: (outcome, (ContinuousClock.now - start) / .milliseconds(1)))
+            }
+        }
+    }
+
+    private static func bounds(pid: pid_t) -> CGRect? {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        let window = list?.first { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 }
+        return (window?[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+    }
+}
+
+/// Measures the longest time the main thread takes to answer.
+private nonisolated final class Stall: @unchecked Sendable {
+    private let lock = NSLock()
+    private var longest = 0.0
+    private var stopped = false
+
+    init() {
+        Thread.detachNewThread { [self] in
+            while lock.withLock({ !stopped }) {
+                let start = ContinuousClock.now
+                DispatchQueue.main.sync {}
+                let ms = (ContinuousClock.now - start) / .milliseconds(1)
+                lock.withLock { longest = max(longest, ms) }
+                usleep(1000)
+            }
+        }
+    }
+
+    func stop() -> Double {
+        lock.withLock {
+            stopped = true
+            return longest
+        }
+    }
+}

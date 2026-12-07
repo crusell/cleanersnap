@@ -8,3 +8,9 @@ import Testing
         "leftThird", "centreThird", "rightThird", "restore", "centre", "nextDisplay",
     ])
 }
+
+@Test func everyActionIsInOneGroup() {
+    let grouped = SnapAction.groups.flatMap(\.actions)
+    #expect(grouped.count == SnapAction.allCases.count)
+    #expect(Set(grouped) == Set(SnapAction.allCases))
+}
