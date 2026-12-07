@@ -17,5 +17,6 @@ let package = Package(
         // A window for the benchmarks to move. Not part of the app bundle.
         .executableTarget(name: "SnapFixture", swiftSettings: [.defaultIsolation(MainActor.self)]),
         .testTarget(name: "SnapCoreTests", dependencies: ["SnapCore"]),
+        .testTarget(name: "CleanerSnapTests", dependencies: ["CleanerSnap"]),
     ]
 )

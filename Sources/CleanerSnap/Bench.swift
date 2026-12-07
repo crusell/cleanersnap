@@ -4,12 +4,16 @@ import SnapCore
 /// Hidden flags that measure the real app, print one JSON line and exit.
 ///   --check-access
 ///   --bench-launch
-///   --bench-idle <seconds>
+///   --bench-idle <seconds> [--open-settings]
 ///   --bench-handler
 ///   --bench-preview
 ///   --bench-snap [--min WxH] [--fixed] [--enhanced] [--hang] [--fixture <path to SnapFixture>]
 enum Bench {
     private static let arguments = CommandLine.arguments
+
+    /// The welcome guide stays closed then.
+    static let isRunning = arguments.contains { $0.hasPrefix("--") }
+    static let opensSettings = arguments.contains("--open-settings")
 
     static func checkAccess() {
         if arguments.contains("--check-access") { finish(["trusted": AXIsProcessTrusted()]) }

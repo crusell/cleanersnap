@@ -2,6 +2,12 @@
 
 `SnapCore` makes all decisions and is tested without windows. `CleanerSnap` is a thin shell around it.
 
+## Coordinates and displays
+
+- Everything is in global points: origin at the top left of the primary display, y down. Only AppKit counts from the bottom; `Displays.swift` converts.
+- The display list is read again for every drag and shortcut, so a moved Dock or a rearranged display needs no tracking.
+- Zones lie along the true screen edges. Targets are cut from the visible frame, without the menu bar and the Dock.
+
 ## Detecting a window drag
 
 - A listen-only event tap receives the left mouse button going down, dragging and going up. Its handler feeds `DragTracker` and does nothing slow.
@@ -11,6 +17,21 @@
 - If the button is released before it is decided, the gesture stays open for the next answers and then snaps or is dropped. A new click cancels it.
 - At an edge that leads to another display, the preview waits 150 ms. Releasing before that does not snap.
 - A window that CleanerSnap had snapped is also looked at outside the zones, up to ten times per gesture, so it gets its earlier size back when it is dragged away. That resize comes after the decision, so it is never taken for one by the user.
+
+- macOS can disable the tap. The drag is then dropped, the preview hidden and the tap enabled again. It is also checked after waking, when the session becomes active and when the menu opens.
+
+## Moving windows
+
+- All Accessibility calls run on one queue of their own, with a timeout of 0.4 s. An app that does not answer is skipped for 2 s, and jobs older than 1 s are dropped. The main thread never waits for another app.
+- Shortcuts and the menu act on the focused window of the app in front. A drag acts on the window whose frame matches the dragged one. Full-screen windows, sheets and dialogs are left alone.
+- The frame is set, read back, and looked at again after 100 ms. A window that refuses the size stays at the edges it was meant for, within the visible frame.
+- The earlier frame of a snapped window is kept for Restore and for dragging it away: at most 50 windows, until their app quits.
+
+## Accessibility access
+
+- With access: the tap runs and the shortcuts are registered. Without: neither, so the keys reach other apps.
+- It is checked at launch, when macOS announces a change, when the menu opens, at every snap, and once a second while the welcome guide is open. No timer runs otherwise.
+- If macOS refuses the tap although access is granted, the menu and the guide say that a relaunch is needed.
 
 ## macOS tiling
 

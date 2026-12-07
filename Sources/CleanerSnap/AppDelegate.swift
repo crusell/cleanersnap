@@ -3,14 +3,16 @@ import SnapCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private let accessItem = NSMenuItem(title: "Accessibility access needed…", action: #selector(requestAccess), keyEquivalent: "")
+    private let accessItem = NSMenuItem(title: "Accessibility access needed…", action: #selector(showGuide), keyEquivalent: "")
     private let statusSeparator = NSMenuItem.separator()
     private let access = Access()
-    private let tilingItem = NSMenuItem(title: "Drag snapping is paused: macOS tiling is on…", action: #selector(openTilingSettings), keyEquivalent: "")
+    private let pausedItem = NSMenuItem(title: "", action: #selector(showGuide), keyEquivalent: "")
     private let draggingItem = NSMenuItem(title: "Snap by Dragging", action: #selector(toggleDragging), keyEquivalent: "")
     private let mover = WindowMover()
     private lazy var tap = EventTap(mover: mover)
-    private let draggingKey = "SnapByDragging"
+    private let settings = Settings.shared
+    private let guideStatus = GuideStatus()
+    private lazy var updater = Updater()
     private var isDraggingReady = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -18,12 +20,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         statusItem.menu = makeMenu()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(appQuit),
                                                           name: NSWorkspace.didTerminateApplicationNotification, object: nil)
-        UserDefaults.standard.register(defaults: [draggingKey: true])
         access.onChange = { [weak self] in self?.accessChanged() }
+        settings.onChange = { [weak self] in self?.settingsChanged() }
         accessChanged()
         access.check()
         // The menu bar and the shortcuts come first.
-        DispatchQueue.main.async { self.startDragging() }
+        DispatchQueue.main.async {
+            self.startDragging()
+            _ = self.updater
+            if Bench.opensSettings { self.showSettings() }
+            if !self.settings.guideSeen, !Bench.isRunning { self.showGuide() }
+        }
         Bench.launched(trusted: access.trusted)
     }
 
@@ -46,12 +53,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         guard isDraggingReady else { return }
         let trusted = access.check()
         let tiling = SystemTiling.current()
-        let isOn = UserDefaults.standard.bool(forKey: draggingKey)
+        let isOn = settings.snapsByDragging
         tap.set(paused: !isOn || tiling.pausesDragging, leavesOptionToSystem: tiling.usesOption)
-        if trusted { tap.start() } else { tap.stop() }
-        let isPaused = trusted && isOn && tiling.pausesDragging
+        var tapFailed = false
+        if trusted { tapFailed = !tap.start() } else { tap.stop() }
+        guideStatus.update(trusted: trusted, tapFailed: tapFailed, tilingIsOn: tiling.pausesDragging)
+        let isPaused = trusted && isOn && (tapFailed || tiling.pausesDragging)
         draggingItem.state = isOn ? .on : .off
-        tilingItem.isHidden = !isPaused
+        pausedItem.title = "Drag snapping is paused: \(tapFailed ? "relaunch needed" : "macOS tiling is on")…"
+        pausedItem.isHidden = !isPaused
         statusSeparator.isHidden = trusted && !isPaused
         statusItem.button?.appearsDisabled = !trusted || isPaused
     }
@@ -63,11 +73,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         statusItem.button?.appearsDisabled = !trusted
         accessItem.isHidden = trusted
         statusSeparator.isHidden = trusted
-        // Without access the keys do nothing here, so they are left to other apps.
-        HotKeys.shared.set(trusted ? SnapAction.allCases.map { action in
-            (action.defaultShortcut, { [weak self] in self?.perform(action) })
-        } : [])
+        registerShortcuts()
         updateDragging()
+    }
+
+    private func settingsChanged() {
+        for item in statusItem.menu?.items ?? [] { showShortcut(in: item) }
+        registerShortcuts()
+        updateDragging()
+    }
+
+    private func registerShortcuts() {
+        // Without access the keys do nothing here, so they are left to other apps.
+        HotKeys.shared.set(access.trusted ? SnapAction.allCases.compactMap { action in
+            settings.shortcuts[action].map { ($0, { [weak self] in self?.perform(action) }) }
+        } : [])
     }
 
     private func perform(_ action: SnapAction) {
@@ -97,10 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
         menu.delegate = self
-        for item in [accessItem, tilingItem, draggingItem] { item.target = self }
-        tilingItem.isHidden = true
+        for item in [accessItem, pausedItem, draggingItem] { item.target = self }
+        pausedItem.isHidden = true
         menu.addItem(accessItem)
-        menu.addItem(tilingItem)
+        menu.addItem(pausedItem)
         menu.addItem(statusSeparator)
         for group in SnapAction.groups {
             menu.addItem(.sectionHeader(title: group.title))
@@ -108,9 +128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         menu.addItem(.separator())
         menu.addItem(draggingItem)
-        // Without an action these are greyed out; their features come in later phases.
-        for title in ["Settings…", "Welcome Guide…", "Check for Updates…", "About CleanerSnap"] {
-            menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+        for (title, action, key) in [("Settings…", #selector(showSettings), ","), ("Welcome Guide…", #selector(showGuide), ""),
+                                     ("Check for Updates…", #selector(checkForUpdates), ""), ("About CleanerSnap", #selector(showAbout), "")] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
         }
         menu.addItem(withTitle: "Quit CleanerSnap", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         return menu
@@ -122,10 +142,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         item.representedObject = action
         // Show the key that is registered, not a translated or mirrored one.
         item.allowsAutomaticKeyEquivalentLocalization = false
-        let shortcut = action.defaultShortcut
-        item.keyEquivalent = shortcut.menuKey
-        item.keyEquivalentModifierMask = shortcut.menuModifiers
+        showShortcut(in: item)
         return item
+    }
+
+    private func showShortcut(in item: NSMenuItem) {
+        guard let action = item.representedObject as? SnapAction else { return }
+        let shortcut = settings.shortcuts[action]
+        item.keyEquivalent = shortcut?.menuKey ?? ""
+        item.keyEquivalentModifierMask = shortcut?.menuModifiers ?? []
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -140,28 +165,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if let action = item.representedObject as? SnapAction { perform(action) }
     }
 
-    @objc private func requestAccess() {
-        Access.request()
-    }
-
-    @objc private func openTilingSettings() {
-        SystemSettings.open(.desktopAndDock)
-    }
-
     @objc private func toggleDragging() {
-        UserDefaults.standard.set(draggingItem.state != .on, forKey: draggingKey)
-        updateDragging()
-    }
-}
-
-private extension Shortcut {
-    var menuKey: String {
-        let arrows = ["←": NSLeftArrowFunctionKey, "→": NSRightArrowFunctionKey, "↑": NSUpArrowFunctionKey, "↓": NSDownArrowFunctionKey]
-        return arrows[key].flatMap(UnicodeScalar.init).map { String($0) } ?? key.lowercased()
+        settings.snapsByDragging.toggle()
     }
 
-    var menuModifiers: NSEvent.ModifierFlags {
-        [(Self.control, NSEvent.ModifierFlags.control), (Self.option, .option), (Self.shift, .shift), (Self.command, .command)]
-            .reduce(into: []) { if modifiers & $1.0 != 0 { $0.insert($1.1) } }
+    @objc private func showGuide() {
+        OnboardingWindow.shared.show(guideStatus) { [weak self] in self?.updateDragging() }
+    }
+
+    @objc private func showSettings() {
+        SettingsWindow.shared.show(updater: updater)
+    }
+
+    @objc private func checkForUpdates() {
+        updater.check()
+    }
+
+    @objc private func showAbout() {
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel()
     }
 }

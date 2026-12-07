@@ -41,3 +41,67 @@ extension SnapAction {
         }
     }
 }
+
+// MARK: Recording
+
+extension Shortcut {
+    /// Keys without a character of their own: the label, and the character AppKit uses for them in menus.
+    private static let special: [Int: (label: String, menuKey: String)] = {
+        var keys: [Int: (String, String)] = [
+            0x7B: ("←", "\u{F702}"), 0x7C: ("→", "\u{F703}"), 0x7E: ("↑", "\u{F700}"), 0x7D: ("↓", "\u{F701}"),
+            0x73: ("↖", "\u{F729}"), 0x77: ("↘", "\u{F72B}"), 0x74: ("⇞", "\u{F72C}"), 0x79: ("⇟", "\u{F72D}"),
+            0x31: ("Space", " "), 0x24: ("↩", "\r"), 0x4C: ("⌤", "\u{3}"), 0x30: ("⇥", "\t"),
+            0x33: ("⌫", "\u{8}"), 0x75: ("⌦", "\u{7F}"), 0x35: ("⎋", "\u{1B}"),
+        ]
+        let functionKeys = [0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F, 0x69, 0x6B, 0x71, 0x6A, 0x40, 0x4F, 0x50, 0x5A]
+        for (i, code) in functionKeys.enumerated() { keys[code] = ("F\(i + 1)", String(UnicodeScalar(0xF704 + UInt32(i))!)) }
+        return keys
+    }()
+
+    /// From a key press; `characters` is what the key types without modifiers.
+    /// nil unless ⌘, ⌥ or ⌃ is held, as plain and ⇧-only keys are needed for typing.
+    public init?(keyCode: Int, modifiers: Int, characters: String) {
+        guard modifiers & (Self.command | Self.option | Self.control) != 0 else { return nil }
+        // Dead keys type nothing by themselves, and some letters have no single capital.
+        let capital = characters.uppercased()
+        let key = capital.count == 1 ? capital : characters.isEmpty ? "Key \(keyCode)" : characters
+        self.init(keyCode: keyCode, modifiers: modifiers, key: Self.special[keyCode]?.label ?? key)
+    }
+
+    /// The key as a menu wants it; empty if a menu cannot show it.
+    public var menuKey: String {
+        Self.special[keyCode]?.menuKey ?? (key.count == 1 ? key.lowercased() : "")
+    }
+
+    /// The same key press. The label may differ after a change of keyboard layout.
+    public func isSameKeys(as other: Shortcut) -> Bool {
+        keyCode == other.keyCode && modifiers == other.modifiers
+    }
+}
+
+/// Which shortcut each action has. A shortcut belongs to one action at most.
+public struct ShortcutTable: Equatable, Sendable {
+    public static let defaults = ShortcutTable(saved: Dictionary(uniqueKeysWithValues: SnapAction.allCases.map { ($0.rawValue, $0.defaultShortcut) }))
+
+    private var shortcuts: [SnapAction: Shortcut]
+
+    /// Setting a shortcut takes it away from the action that had it. nil clears.
+    public subscript(action: SnapAction) -> Shortcut? {
+        get { shortcuts[action] }
+        set {
+            if let newValue { shortcuts = shortcuts.filter { !$0.value.isSameKeys(as: newValue) } }
+            shortcuts[action] = newValue
+        }
+    }
+
+    /// The form that is saved. Actions without a shortcut are missing.
+    public var saved: [String: Shortcut] {
+        Dictionary(uniqueKeysWithValues: shortcuts.map { ($0.key.rawValue, $0.value) })
+    }
+
+    public init(saved: [String: Shortcut]) {
+        shortcuts = Dictionary(uniqueKeysWithValues: saved.compactMap { name, shortcut in
+            SnapAction(rawValue: name).map { ($0, shortcut) }
+        })
+    }
+}

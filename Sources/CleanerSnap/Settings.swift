@@ -1,0 +1,55 @@
+import Observation
+import ServiceManagement
+import SnapCore
+
+/// What the user has chosen, saved in UserDefaults.
+@Observable
+final class Settings {
+    static let shared = Settings(.standard)
+
+    @ObservationIgnored private let defaults: UserDefaults
+    /// Called after a change that the menu, the shortcuts or drag snapping must follow.
+    @ObservationIgnored var onChange: () -> Void = {}
+
+    var shortcuts: ShortcutTable {
+        didSet {
+            // The defaults are not saved, so there is nothing to decode at launch.
+            defaults.set(shortcuts == .defaults ? nil : try? JSONEncoder().encode(shortcuts.saved), forKey: "Shortcuts")
+            onChange()
+        }
+    }
+
+    var snapsByDragging: Bool {
+        didSet {
+            defaults.set(snapsByDragging, forKey: "SnapByDragging")
+            onChange()
+        }
+    }
+
+    @ObservationIgnored var guideSeen: Bool {
+        didSet { defaults.set(guideSeen, forKey: "GuideSeen") }
+    }
+
+    /// Known once a window that shows it has opened; asking macOS at launch would cost time.
+    private(set) var launchesAtLogin = false
+
+    init(_ defaults: UserDefaults) {
+        self.defaults = defaults
+        shortcuts = defaults.data(forKey: "Shortcuts")
+            .flatMap { try? JSONDecoder().decode([String: Shortcut].self, from: $0) }
+            .map(ShortcutTable.init(saved:)) ?? .defaults
+        snapsByDragging = defaults.object(forKey: "SnapByDragging") as? Bool ?? true
+        guideSeen = defaults.bool(forKey: "GuideSeen")
+    }
+
+    func readLaunchAtLogin() {
+        launchesAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func setLaunchAtLogin(_ on: Bool) {
+        if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+        readLaunchAtLogin()
+        // Turned off in System Settings earlier: only the user can allow it again, there.
+        if on, SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+}
