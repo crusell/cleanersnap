@@ -29,7 +29,7 @@ final class PreviewPanel {
 
     func show(_ new: Zone) {
         let visible = new.display.visible
-        guard let target = Targets.rect(for: new.action, in: visible) else { return }
+        guard let target = Targets.rect(for: new.action, on: new.display) else { return }
         // Layers count y from the bottom.
         let frame = CGRect(x: target.minX - visible.minX, y: visible.maxY - target.maxY, width: target.width, height: target.height)
             .insetBy(dx: 6, dy: 6)
@@ -41,7 +41,7 @@ final class PreviewPanel {
             change(0) {
                 style()
                 box.opacity = 0
-                box.frame = reduceMotion ? frame : frame.scaled(0.96, towards: new.action.edge)
+                box.frame = reduceMotion ? frame : frame.scaled(0.96, towards: new.edge)
             }
             panel.setFrame(Displays.flip(visible), display: false)
             panel.orderFrontRegardless()
@@ -89,17 +89,18 @@ final class PreviewPanel {
     }
 }
 
-private extension SnapAction {
+private extension Zone {
     /// The part of the preview that lies at the edge the pointer is at, from 0, 0 at the bottom left to 1, 1.
     var edge: CGPoint {
-        switch self {
+        switch action {
         case .leftHalf: CGPoint(x: 0, y: 0.5)
         case .rightHalf: CGPoint(x: 1, y: 0.5)
         case .topLeft: CGPoint(x: 0, y: 1)
         case .topRight: CGPoint(x: 1, y: 1)
         case .bottomLeft: CGPoint(x: 0, y: 0)
         case .bottomRight: CGPoint(x: 1, y: 0)
-        case .leftThird, .centreThird, .rightThird: CGPoint(x: 0.5, y: 0)
+        // On a standing display both sides lead to the same thirds.
+        case .leftThird, .centreThird, .rightThird: CGPoint(x: 0.5, y: display.isStanding ? 0.5 : 0)
         default: CGPoint(x: 0.5, y: 1)
         }
     }

@@ -3,7 +3,7 @@ import SnapCore
 import Testing
 
 private func resolve(_ action: SnapAction, _ w: CGFloat, _ h: CGFloat, _ display: Display = .main) -> CGRect {
-    Placement.resolve(actual: CGSize(width: w, height: h), target: Targets.rect(for: action, in: display.visible)!, display: display)
+    Placement.resolve(actual: CGSize(width: w, height: h), target: Targets.rect(for: action, on: display)!, display: display)
 }
 
 @Suite struct PlacementTests {
@@ -33,7 +33,7 @@ private func resolve(_ action: SnapAction, _ w: CGFloat, _ h: CGFloat, _ display
 
     @Test(arguments: Display.all, SnapAction.allCases)
     func neverLeavesTheVisibleFrame(display: Display, action: SnapAction) {
-        guard let target = Targets.rect(for: action, in: display.visible) else { return }
+        guard let target = Targets.rect(for: action, on: display) else { return }
         #expect(Placement.resolve(actual: target.size, target: target, display: display) == target)
         for size in [CGSize(width: 301, height: 201), CGSize(width: 1111, height: 777)] {
             let placed = Placement.resolve(actual: size, target: target, display: display)
@@ -50,8 +50,8 @@ private func resolve(_ action: SnapAction, _ w: CGFloat, _ h: CGFloat, _ display
 
     @Test(arguments: Display.all, [SnapAction.leftHalf, .rightHalf, .maximise, .topLeft, .bottomRight, .leftThird, .rightThird])
     func snappedWindowsStaySnappedOnTheNextDisplay(to: Display, action: SnapAction) throws {
-        let frame = try #require(Targets.rect(for: action, in: Display.main.visible))
-        let expected = try #require(Targets.rect(for: action, in: to.visible))
+        let frame = try #require(Targets.rect(for: action, on: Display.main))
+        let expected = try #require(Targets.rect(for: action, on: to))
         let moved = Placement.nextDisplay(frame: frame, from: .main, to: to)
         #expect(moved.isClose(to: expected, tolerance: 1))
         #expect(to.visible.contains(moved))

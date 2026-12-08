@@ -202,7 +202,7 @@ enum Bench {
                     || !display.visible.contains(after) {
                     failures.append("\(action) \(outcome): \(before) to \(after), wanted \(wanted)")
                 }
-                let snaps = Targets.rect(for: action, in: display.visible) != nil
+                let snaps = Targets.rect(for: action, on: display) != nil
                 if snaps, snappedTo == nil { earlier = before }
                 snappedTo = snaps ? target : nil
             }

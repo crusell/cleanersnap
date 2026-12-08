@@ -15,5 +15,10 @@ extension Display {
     /// Above main and wider than it.
     static let above = Display(id: 4, frame: rect(-200, -1080, 1920, 1080), visible: rect(-200, -1055, 1920, 1055))
 
+    /// Turned on its side, to the right of main.
+    static let standing = Display(id: 5, frame: rect(1512, -400, 1080, 1920), visible: rect(1512, -375, 1080, 1895))
+    static let standingLeft = Display(id: 6, frame: rect(-1440, 0, 1440, 2560), visible: rect(-1440, 25, 1440, 2465))
+
+    /// The wide ones.
     static let all: [Display] = [.main, .dockLeft, .dockRight, .right, .left, .above]
 }

@@ -16,12 +16,12 @@ import Testing
         (.rightThird, rect(1008, 33, 504, 879)),
     ])
     func everyPositionOnOneDisplay(action: SnapAction, expected: CGRect) {
-        #expect(Targets.rect(for: action, in: Display.main.visible) == expected)
+        #expect(Targets.rect(for: action, on: Display.main) == expected)
     }
 
     @Test(arguments: [SnapAction.restore, .centre, .nextDisplay])
     func otherActionsHaveNoTarget(action: SnapAction) {
-        #expect(Targets.rect(for: action, in: Display.main.visible) == nil)
+        #expect(Targets.rect(for: action, on: Display.main) == nil)
     }
 
     @Test(arguments: [
@@ -32,16 +32,16 @@ import Testing
         (.above, rect(-200, -1055, 960, 1055)),
     ])
     func leftHalfOnOtherDisplays(display: Display, expected: CGRect) {
-        #expect(Targets.rect(for: .leftHalf, in: display.visible) == expected)
+        #expect(Targets.rect(for: .leftHalf, on: display) == expected)
     }
 
-    @Test(arguments: Display.all, [
+    @Test(arguments: Display.all + [.standing, .standingLeft], [
         [SnapAction.leftHalf, .rightHalf],
         [.topLeft, .topRight, .bottomLeft, .bottomRight],
         [.leftThird, .centreThird, .rightThird],
     ])
     func groupsFillTheVisibleFrameInWholePoints(display: Display, group: [SnapAction]) throws {
-        let rects = try group.map { try #require(Targets.rect(for: $0, in: display.visible)) }
+        let rects = try group.map { try #require(Targets.rect(for: $0, on: display)) }
         #expect(rects.allSatisfy { $0 == $0.integral && display.visible.contains($0) })
         #expect(rects.reduce(0) { $0 + $1.width * $1.height } == display.visible.width * display.visible.height)
         for (i, a) in rects.enumerated() {
@@ -59,6 +59,16 @@ import Testing
             current = try #require(Targets.cycle(current: current, action: action, display: .main))
             #expect(current == step)
         }
+    }
+
+    @Test(arguments: [
+        (SnapAction.leftThird, rect(1512, -375, 1080, 632)),
+        (.centreThird, rect(1512, 257, 1080, 631)),
+        (.rightThird, rect(1512, 888, 1080, 632)),
+        (.leftHalf, rect(1512, -375, 540, 1895)),
+    ])
+    func onlyThirdsTurnOnAStandingDisplay(action: SnapAction, expected: CGRect) {
+        #expect(Targets.rect(for: action, on: .standing) == expected)
     }
 
     @Test func cycleToleratesTwoPoints() {

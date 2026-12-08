@@ -53,6 +53,34 @@ private func zone(_ x: CGFloat, _ y: CGFloat, _ displays: Display...) -> Zone? {
         #expect(action(w - 101, h - 1) == .rightThird)
     }
 
+    @Test(arguments: [Display.standing, .standingLeft])
+    func standingDisplay(display: Display) {
+        let f = display.frame, w = f.width, h = f.height
+        func action(_ x: CGFloat, _ y: CGFloat) -> SnapAction? { zone(f.minX + x, f.minY + y, display)?.action }
+        // Both sides between the corners, in three equal parts.
+        let part = (h - 200) / 3
+        for x in [0, w - 1] {
+            #expect(action(x, 100) == .leftThird)
+            #expect(action(x, 100 + part - 1) == .leftThird)
+            #expect(action(x, 100 + part + 1) == .centreThird)
+            #expect(action(x, 100 + 2 * part - 1) == .centreThird)
+            #expect(action(x, 100 + 2 * part + 1) == .rightThird)
+            #expect(action(x, h - 101) == .rightThird)
+        }
+        #expect(action(100, h - 1) == .leftHalf)
+        #expect(action(w / 2 - 1, h - 1) == .leftHalf)
+        #expect(action(w / 2, h - 1) == .rightHalf)
+        #expect(action(w - 101, h - 1) == .rightHalf)
+        #expect(action(w / 2, 0) == .maximise)
+        #expect(action(0, 99) == .topLeft)
+        #expect(action(w - 1, h - 100) == .bottomRight)
+    }
+
+    @Test func onlyTheSharedSideOfAStandingDisplayNeedsDwell() {
+        #expect(zone(1512, 500, .main, .standing) == Zone(.centreThird, .standing, dwell: true))
+        #expect(zone(2591, 500, .main, .standing) == Zone(.centreThird, .standing, dwell: false))
+    }
+
     @Test func outsideEveryDisplayIsNoZone() {
         #expect(zone(-1, 500, .main) == nil)
         #expect(zone(2000, 1439, .main, .above) == nil)

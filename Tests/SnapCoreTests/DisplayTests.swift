@@ -10,6 +10,13 @@ import Testing
     #expect(!r.isClose(to: rect(10, 10, 100, 103)))
 }
 
+@Test func standingGoesByTheWholeFrame() {
+    #expect(Display.standing.isStanding)
+    #expect(!Display.main.isStanding)
+    // The Dock at the side leaves less width than height.
+    #expect(!Display(id: 1, frame: rect(0, 0, 1000, 1000), visible: rect(70, 25, 930, 975)).isStanding)
+}
+
 @Suite struct IndexHoldingTests {
     let displays: [Display] = [.main, .right, .left]
 

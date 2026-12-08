@@ -6,7 +6,7 @@
 
 - Everything is in global points: origin at the top left of the primary display, y down. Only AppKit counts from the bottom; `Displays.swift` converts.
 - The display list is read again for every drag and shortcut, so a moved Dock or a rearranged display needs no tracking.
-- Zones lie along the true screen edges. Targets are cut from the visible frame, without the menu bar and the Dock.
+- Zones lie along the true screen edges. Targets are cut from the visible frame, without the menu bar and the Dock. A display taller than it is wide is standing: its thirds are rows, dropped at either side, and its halves move to the bottom edge.
 
 ## Detecting a window drag
 

@@ -16,6 +16,7 @@ A small menu bar app for macOS 26 and later. A window takes a half, a third, a q
 | A corner | That quarter |
 | Bottom edge, left, centre or right part | That third, full height |
 
+- On a display that is taller than it is wide, the thirds go from top to bottom. Drop at the upper, middle or lower part of either side; the halves are at the bottom edge.
 - A preview shows where the window will land. Move away from the edge and nothing happens.
 - Drag a snapped window away and it gets its earlier size back.
 - Where two displays meet, the preview waits a moment, so you can carry a window across.
@@ -32,6 +33,7 @@ A small menu bar app for macOS 26 and later. A window takes a half, a third, a q
 | Next display | ⌃⌥⌘→ | Centre third | ⌃⌥F |
 | | | Right third | ⌃⌥G |
 
+- On a display that is taller than it is wide, Left, Centre and Right third are the top, middle and bottom third.
 - Press Left half or Right half again for two thirds, then one third, then a half.
 - Every shortcut can be changed or cleared in Settings. The menu lists them all and works too.
 

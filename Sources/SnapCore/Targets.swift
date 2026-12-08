@@ -2,8 +2,9 @@ import CoreGraphics
 
 public enum Targets {
     /// Where a positional action puts a window; nil for restore, centre and next display.
-    public static func rect(for action: SnapAction, in visible: CGRect) -> CGRect? {
-        switch action {
+    public static func rect(for action: SnapAction, on display: Display) -> CGRect? {
+        let visible = display.visible
+        return switch action {
         case .leftHalf: cut(visible, x: 0, 1 / 2)
         case .rightHalf: cut(visible, x: 1 / 2, 1)
         case .maximise: cut(visible, x: 0, 1)
@@ -11,6 +12,10 @@ public enum Targets {
         case .topRight: cut(visible, x: 1 / 2, 1, y: 0, 1 / 2)
         case .bottomLeft: cut(visible, x: 0, 1 / 2, y: 1 / 2, 1)
         case .bottomRight: cut(visible, x: 1 / 2, 1, y: 1 / 2, 1)
+        // On a standing display the thirds go from top to bottom.
+        case .leftThird where display.isStanding: cut(visible, x: 0, 1, y: 0, 1 / 3)
+        case .centreThird where display.isStanding: cut(visible, x: 0, 1, y: 1 / 3, 2 / 3)
+        case .rightThird where display.isStanding: cut(visible, x: 0, 1, y: 2 / 3, 1)
         case .leftThird: cut(visible, x: 0, 1 / 3)
         case .centreThird: cut(visible, x: 1 / 3, 2 / 3)
         case .rightThird: cut(visible, x: 2 / 3, 1)
@@ -18,7 +23,7 @@ public enum Targets {
         }
     }
 
-    /// As `rect(for:in:)`, but repeating a left or right half goes half, two thirds, one third, half.
+    /// As `rect(for:on:)`, but repeating a left or right half goes half, two thirds, one third, half.
     /// `current` is `RestoreTable.target(for:at:)` if there is one, otherwise the window's frame.
     public static func cycle(current: CGRect, action: SnapAction, display: Display) -> CGRect? {
         let visible = display.visible
@@ -26,7 +31,7 @@ public enum Targets {
         switch action {
         case .leftHalf: steps = [cut(visible, x: 0, 1 / 2), cut(visible, x: 0, 2 / 3), cut(visible, x: 0, 1 / 3)]
         case .rightHalf: steps = [cut(visible, x: 1 / 2, 1), cut(visible, x: 1 / 3, 1), cut(visible, x: 2 / 3, 1)]
-        default: return rect(for: action, in: visible)
+        default: return rect(for: action, on: display)
         }
         guard let i = steps.firstIndex(where: { current.isClose(to: $0) }) else { return steps[0] }
         return steps[(i + 1) % steps.count]

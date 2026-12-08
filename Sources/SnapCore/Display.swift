@@ -7,6 +7,9 @@ public struct Display: Equatable, Sendable {
     /// The frame without the menu bar and the Dock.
     public var visible: CGRect
 
+    /// Taller than it is wide. The whole frame counts, so the Dock cannot change the answer.
+    public var isStanding: Bool { frame.height > frame.width }
+
     public init(id: CGDirectDisplayID, frame: CGRect, visible: CGRect) {
         self.id = id
         self.frame = frame

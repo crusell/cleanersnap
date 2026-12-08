@@ -126,7 +126,7 @@ actor WindowMover {
         else { return false }
 
         // Centring, or taking a free window to the next display, is not a snap: dragging it later must not resize it.
-        let snaps = Targets.rect(for: action, in: display.visible) != nil || action == .nextDisplay && snappedTo != nil
+        let snaps = Targets.rect(for: action, on: display) != nil || action == .nextDisplay && snappedTo != nil
         let move = Move(window: window, pid: pid, target: target, display: display,
                         resizes: try action != .centre && isSettable(window, kAXSizeAttribute), snapsFrom: snaps ? current : nil)
         if start(move), action == .restore { table.remove(window) }
@@ -152,7 +152,7 @@ actor WindowMover {
     private func drop(_ dragged: DragWindow, into zone: Zone) throws -> Bool {
         // The event tap hears of the release before everyone else.
         if Self.isButtonDown { return false }
-        guard let target = Targets.rect(for: zone.action, in: zone.display.visible),
+        guard let target = Targets.rect(for: zone.action, on: zone.display),
               let bounds = WindowProbe.frame(of: dragged.id) else { return true }
         let app = AXUIElementCreateApplication(dragged.pid)
         let focused: AXUIElement? = try value(app, kAXFocusedWindowAttribute)

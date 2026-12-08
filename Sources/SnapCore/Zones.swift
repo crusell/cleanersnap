@@ -35,6 +35,10 @@ public enum Zones {
             action = .bottomLeft
         } else if nearBottom && nearRight {
             action = .bottomRight
+        } else if display.isStanding, onLeft || onRight {
+            action = third(p.y - f.minY, of: f.height)
+        } else if display.isStanding, onBottom {
+            action = p.x < f.midX ? .leftHalf : .rightHalf
         } else if onLeft {
             action = .leftHalf
         } else if onRight {
@@ -42,8 +46,7 @@ public enum Zones {
         } else if onTop {
             action = .maximise
         } else {
-            let part = (p.x - f.minX - corner) / (f.width - 2 * corner)
-            action = part < 1 / 3 ? .leftThird : part < 2 / 3 ? .centreThird : .rightThird
+            action = third(p.x - f.minX, of: f.width)
         }
 
         func leadsToDisplay(_ x: CGFloat, _ y: CGFloat) -> Bool {
@@ -52,5 +55,11 @@ public enum Zones {
         let needsDwell = onLeft && leadsToDisplay(f.minX - 1, p.y) || onRight && leadsToDisplay(f.maxX + 1, p.y)
             || onTop && leadsToDisplay(p.x, f.minY - 1) || onBottom && leadsToDisplay(p.x, f.maxY + 1)
         return Zone(action: action, display: display, needsDwell: needsDwell)
+    }
+
+    /// The edge between its corners, in three equal parts.
+    private static func third(_ distance: CGFloat, of length: CGFloat) -> SnapAction {
+        let part = (distance - corner) / (length - 2 * corner)
+        return part < 1 / 3 ? .leftThird : part < 2 / 3 ? .centreThird : .rightThird
     }
 }
