@@ -13,8 +13,10 @@ extension SnapAction {
         ("Quarters", [.topLeft, .topRight, .bottomLeft, .bottomRight]),
         ("Thirds", [.leftThird, .centreThird, .rightThird]),
         ("Other", [.maximise, .restore, .centre, .nextDisplay]),
-        ("Tiling", [.tile, .makeMain, .float]),
+        ("Tiling (Beta)", [.tile, .makeMain, .float]),
     ]
+
+    public var isBeta: Bool { self == .tile || self == .makeMain || self == .float }
 
     public var title: String {
         switch self {

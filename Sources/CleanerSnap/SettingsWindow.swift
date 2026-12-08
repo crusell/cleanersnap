@@ -68,11 +68,20 @@ private struct SettingsView: View {
             }
             Section {
                 ForEach(SnapAction.groups.flatMap(\.actions), id: \.self) { action in
-                    LabeledContent(action.title) {
+                    LabeledContent {
                         if let shortcut = settings.shortcuts[action], HotKeys.shared.unavailable.contains(shortcut) {
                             Text("In use by another app").font(.caption).foregroundStyle(.orange)
                         }
                         ShortcutButton(action)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(action.title)
+                            if action.isBeta {
+                                Text("Beta").font(.caption2.weight(.semibold)).foregroundStyle(.tint)
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(.tint.opacity(0.15), in: .capsule)
+                            }
+                        }
                     }
                     .controlSize(.small)
                 }

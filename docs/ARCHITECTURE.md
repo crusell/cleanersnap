@@ -32,7 +32,7 @@
 - It is checked at launch, when macOS announces a change, when the menu opens, at every snap, and once a second while the welcome guide is open. No timer runs otherwise.
 - If macOS refuses the tap although access is granted, the menu and the guide say that a relaunch is needed.
 
-## Tiling a display
+## Tiling a display (beta)
 
 - `Tiling` and `TileOrder` in SnapCore decide where windows go. `Tiler` (main thread) hears that something may have changed; `WindowMover+Tiling` does the work on the `ax` queue.
 - There are no events, only passes. Each pass compares WindowServer's list of windows on screen with where they belong, so a missed notification is made good by the next pass. That list holds only the visible Spaces, which gives each Space its own layout without a Spaces API.

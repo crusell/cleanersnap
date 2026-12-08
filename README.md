@@ -50,7 +50,9 @@ The only network connection is the update check against GitHub Releases. Updates
 
 Measured on an Apple M3, before Accessibility access was granted: 0.004 % CPU over an idle minute, 10.7 MB of memory. The download is 3.1 MB. All figures are in [performance results](docs/perf-results.md), including those not measured yet.
 
-## Tile a display (experimental)
+## Tile a display ![Beta](https://img.shields.io/badge/beta-orange)
+
+Tiling is in beta: it may still get windows wrong. [Tell us](https://github.com/crusell/cleanersnap/issues) if it does.
 
 Press ⌃⌥T and the windows on that display arrange themselves: one main window and the rest beside it. Press it again to stop. Other displays keep working as before.
 
