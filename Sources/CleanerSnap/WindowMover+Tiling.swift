@@ -11,6 +11,8 @@ nonisolated struct Tiles {
         var isFloating = false
         /// It did not get smaller than this when it was asked to.
         var least = CGSize.zero
+        /// Where it was asked to go a second time, as it was still too large: the app may only have been slow.
+        var askedAgain: CGRect?
         /// Where it was last asked to go, and what it made of that.
         var target: CGRect?
         var took = CGRect.null
@@ -101,7 +103,7 @@ extension WindowMover {
         onQueue { $0.tiles.context = context }
     }
 
-    nonisolated func observe(_ pid: pid_t, callback: @escaping AXObserverCallback, context: UInt, tries: Int = 5, done: @escaping @Sendable () -> Void) {
+    nonisolated func observe(_ pid: pid_t, callback: @escaping AXObserverCallback, context: UInt, tries: Int = 60, done: @escaping @Sendable () -> Void) {
         observing.async {
             var created: AXObserver?
             guard AXObserverCreate(pid, callback, &created) == .success, let created else { return }
@@ -289,6 +291,7 @@ extension WindowMover {
             guard let display, tiles.orders[display]?.replace(old.id, with: new.id, evenIfPlaced: stays) == true else { continue }
             tiles.known[new.id]?.earlier = tile.earlier
             tiles.known[new.id]?.isFloating = tile.isFloating
+            tiles.known[new.id]?.least = tile.least
         }
     }
 
@@ -349,8 +352,16 @@ extension WindowMover {
                 tile.asked = nil
                 let isTooLarge = window.frame.width > target.width + 20 || window.frame.height > target.height + 20
                 if isTooLarge, answering(tile.pid, { try isFullScreen(tile.window) }) != false { return nil }
-                if tile.learn(window.frame.size, askedFor: target.size) { return 0 }
-                if isTooLarge || target.insetBy(dx: -20, dy: -20).contains(window.frame) {
+                var informed = tile
+                if informed.learn(window.frame.size, askedFor: target.size) {
+                    if tile.askedAgain == target {
+                        tile = informed
+                        tile.askedAgain = nil
+                        return 0
+                    }
+                    tile.askedAgain = target
+                    tile.target = nil  // so that this is no correction
+                } else if isTooLarge || target.insetBy(dx: -20, dy: -20).contains(window.frame) {
                     tile.took = window.frame
                     return nil
                 }
@@ -386,10 +397,6 @@ extension WindowMover {
             tile.misses = 0
             tile.target = target
             tile.asked = .now
-            // An app that has not resized yet says nothing about how small the window can get.
-            let size = tile.took.size
-            if size.width != window.frame.width || size.width <= target.width + 2, size.height != window.frame.height || size.height <= target.height + 2,
-               tile.learn(size, askedFor: target.size) { return 0 }
             return 0.4
         }
         if let placed { return placed }

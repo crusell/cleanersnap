@@ -55,8 +55,9 @@ final class PreviewPanel {
         }
     }
 
-    func hide() {
-        guard zone != nil else { return }
+    /// With `only`, does nothing if something else is shown by now.
+    func hide(_ only: Zone? = nil) {
+        guard zone != nil, only == nil || only == zone else { return }
         zone = nil
         change(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.06 : 0.1) {
             CATransaction.setCompletionBlock { [weak self] in

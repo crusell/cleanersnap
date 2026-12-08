@@ -67,8 +67,9 @@ final class EventTap {
     /// Shows for a moment which display something was done to.
     func flash(_ display: Display) {
         reset()
-        preview.show(Zone(action: .maximise, display: display, needsDwell: false))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.preview.hide() }
+        let zone = Zone(action: .maximise, display: display, needsDwell: false)
+        preview.show(zone)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.preview.hide(zone) }
     }
 
     /// Runs for every event, so it only does arithmetic. Questions to WindowServer and apps go to other queues.

@@ -63,12 +63,19 @@ private struct PercentField: View {
                 .onSubmit(commit)
                 .onChange(of: isFocused) { if !isFocused { commit() } }
                 .onChange(of: value, initial: true) { text = "\(value)" }
+                // No part is smaller than two digits, so one digit is a number half typed.
+                .onChange(of: text) { if let number, number >= 10 { set(number) } }
             Text("%")
         }
     }
 
+    /// What was typed, unless that is the size already.
+    private var number: Int? {
+        Int(text.trimmingCharacters(in: CharacterSet(charactersIn: " %"))).flatMap { $0 == value ? nil : $0 }
+    }
+
     private func commit() {
-        if let number = Int(text.trimmingCharacters(in: CharacterSet(charactersIn: " %"))), number != value { set(number) }
+        if let number { set(number) }
         // The number may have been out of range, or no number at all.
         text = "\(value)"
     }

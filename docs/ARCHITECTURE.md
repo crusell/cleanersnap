@@ -39,7 +39,7 @@
 - A window is matched with its Accessibility element by app and frame, and the match is checked before every move. While a window is animated the two differ, and it is left alone.
 - Moved and resized notifications are not observed, so our own moves cause no passes. A drag ends with the event tap hearing the button.
 - While the Space changes, WindowServer lists the windows of both Spaces and slides them across the screen. So a pass acts only once two looks agree, and waits longer after windows have slid.
-- There is no way to ask for a window's smallest size. A window that stays larger than its tile shows it, and the layout then gives it that much. A window floats if it had to be put back more than three times in two seconds.
+- There is no way to ask for a window's smallest size. A window that stays larger than its tile when asked twice shows it, and the layout then gives it that much. A window floats if it had to be put back more than three times in two seconds.
 - On a locked screen apps do not tell where their windows are, so nothing is done.
 - With no display tiled there are no observers and no timers. `--bench-tile` tests it with windows of its own.
 
