@@ -1,3 +1,5 @@
+import CoreGraphics
+
 public enum SnapAction: String, CaseIterable, Codable, Sendable {
     case leftHalf, rightHalf, topHalf, bottomHalf, maximise
     case topLeft, topRight, bottomLeft, bottomRight
@@ -23,6 +25,28 @@ extension SnapAction {
 
     /// Does nothing unless a display is tiled.
     public var needsTiling: Bool { self == .makeMain || self == .float || self == .keepApp }
+
+    /// Whether the menu on that display shows it. The shortcuts work everywhere.
+    /// `tiled` are the displays whose windows are tiled.
+    public func isInMenu(on display: Display, tiled: Set<CGDirectDisplayID>) -> Bool {
+        let isTiled = tiled.contains(display.id)
+        return switch self {
+        case .leftHalf, .rightHalf: !isTiled && !display.isStanding
+        case .topHalf, .bottomHalf, .topLeft, .topRight, .bottomLeft, .bottomRight, .leftThird, .centreThird, .rightThird: !isTiled
+        case .makeMain, .float: isTiled
+        case .keepApp: !tiled.isEmpty  // an app can be kept on a display that is not tiled
+        case .maximise, .restore, .centre, .nextDisplay, .tile: true
+        }
+    }
+
+    public func title(on display: Display) -> String {
+        switch self {
+        case .leftThird where display.isStanding: "Top third"
+        case .centreThird where display.isStanding: "Middle third"
+        case .rightThird where display.isStanding: "Bottom third"
+        default: title
+        }
+    }
 
     public var title: String {
         switch self {

@@ -170,7 +170,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         menu.addItem(pausedItem)
         menu.addItem(statusSeparator)
         for group in SnapAction.groups {
-            menu.addItem(.sectionHeader(title: group.title))
+            let header = NSMenuItem.sectionHeader(title: group.title)
+            header.representedObject = group.actions
+            menu.addItem(header)
             for action in group.actions { menu.addItem(item(for: action)) }
         }
         menu.addItem(.separator())
@@ -202,6 +204,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         updateDragging()
+        if let display = displayAtPointer() { adapt(menu, to: display, tiled: tiler.displays) }
+    }
+
+    /// Shows only what suits the display the menu is opened on.
+    private func adapt(_ menu: NSMenu, to display: Display, tiled: Set<CGDirectDisplayID>) {
+        for item in menu.items {
+            if let action = item.representedObject as? SnapAction {
+                item.isHidden = !action.isInMenu(on: display, tiled: tiled)
+                item.title = action.title(on: display)
+            } else if let group = item.representedObject as? [SnapAction] {
+                item.isHidden = !group.contains { $0.isInMenu(on: display, tiled: tiled) }
+            }
+        }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {

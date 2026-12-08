@@ -37,7 +37,7 @@ A small menu bar app for macOS 26 and later. A window takes a half, a third, a q
 - On a display that is taller than it is wide, Left, Centre and Right third are the top, middle and bottom third.
 - Press a half again for two thirds, then one third, then a half.
 - Halves and thirds can have other sizes, such as 25, 50 and 25 %. Drag the dividers or type the numbers in Settings. Quarters stay quarters.
-- Every shortcut can be changed or cleared in Settings. The menu lists them all and works too.
+- Every shortcut can be changed or cleared in Settings. The menu works too. It shows what suits the display you open it on: no fixed sizes where windows are tiled, and top and bottom instead of left and right on a display that is taller than it is wide.
 
 ## Install
 
