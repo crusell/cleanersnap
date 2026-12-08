@@ -24,6 +24,8 @@ actor WindowMover {
         let resizes: Bool
         /// Only a snap is remembered, with the frame the window had before it.
         let snapsFrom: CGRect?
+        /// The app may still be ending the user's drag, and undo the move with it.
+        var endsDrag = false
         /// The frame after the first look; nil if the app was too busy to finish the move.
         var seen: CGRect?
     }
@@ -69,7 +71,7 @@ actor WindowMover {
 
     /// Puts a window that was just dragged to an edge where it belongs.
     nonisolated func drop(_ window: DragWindow, into zone: Zone) {
-        attempt(pid: window.pid) { try $0.drop(window, into: zone) }
+        attempt(pid: window.pid, tries: 25) { try $0.drop(window, into: zone) }
     }
 
     /// Gives a snapped window that is being dragged away its earlier size.
@@ -78,7 +80,7 @@ actor WindowMover {
     }
 
     /// An app may know a moment later than WindowServer where its window is,
-    /// so a body that returns false is tried again, five times in all.
+    /// so a body that returns false is tried again every 20 ms.
     private nonisolated func attempt(pid: pid_t, tries: Int = 5, delay: Double = 0,
                                      _ body: @escaping @Sendable (isolated WindowMover) throws -> Bool) {
         let due = DispatchTime.now() + delay
@@ -148,6 +150,8 @@ actor WindowMover {
     }
 
     private func drop(_ dragged: DragWindow, into zone: Zone) throws -> Bool {
+        // The event tap hears of the release before everyone else.
+        if Self.isButtonDown { return false }
         guard let target = Targets.rect(for: zone.action, in: zone.display.visible),
               let bounds = WindowProbe.frame(of: dragged.id) else { return true }
         let app = AXUIElementCreateApplication(dragged.pid)
@@ -162,7 +166,7 @@ actor WindowMover {
         // Flicked from one snap to another, it never got its earlier size back, so that is still the one to remember.
         let from = table.earlier(for: window, at: dragged.frame) ?? bounds
         start(Move(window: window, pid: dragged.pid, target: target, display: zone.display,
-                   resizes: try isSettable(window, kAXSizeAttribute), snapsFrom: from))
+                   resizes: try isSettable(window, kAXSizeAttribute), snapsFrom: from, endsDrag: true))
         return true
     }
 
@@ -233,6 +237,8 @@ actor WindowMover {
         Placement.resolve(actual: frame.size, target: move.target, display: move.display).origin
     }
 
+    private static var isButtonDown: Bool { CGEventSource.buttonState(.combinedSessionState, button: .left) }
+
     /// Some apps change size a moment after they were asked to.
     private func lookAgain(at move: Move) {
         count += 1
@@ -249,6 +255,12 @@ actor WindowMover {
     private func settle(_ move: Move) throws {
         guard let seen = move.seen else { return _ = try put(move) }
         guard var frame = try frame(of: move.window), frame != seen else { return }
+        if move.endsDrag, !Self.isButtonDown, !frame.isClose(to: seen), !frame.isClose(to: move.target) {
+            var again = move
+            again.endsDrag = false
+            start(again)
+            return
+        }
         if frame.size != seen.size {
             try withoutAnimation(AXUIElementCreateApplication(move.pid)) { frame = try align(frame, move) }
         } else if frame.origin != origin(for: frame, move) {
