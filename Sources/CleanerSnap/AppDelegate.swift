@@ -54,10 +54,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let trusted = access.check()
         let tiling = SystemTiling.current()
         let isOn = settings.snapsByDragging
-        tap.set(paused: !isOn || tiling.pausesDragging, leavesOptionToSystem: tiling.usesOption)
+        tap.set(paused: !isOn || tiling.pausesDragging, tiling: tiling)
         var tapFailed = false
         if trusted { tapFailed = !tap.start() } else { tap.stop() }
-        guideStatus.update(trusted: trusted, tapFailed: tapFailed, tilingIsOn: tiling.pausesDragging)
+        guideStatus.update(trusted: trusted, tapFailed: tapFailed, tilingIsOn: tiling.pausesDragging || tiling.takesTopEdge)
         let isPaused = trusted && isOn && (tapFailed || tiling.pausesDragging)
         draggingItem.state = isOn ? .on : .off
         pausedItem.title = "Drag snapping is paused: \(tapFailed ? "relaunch needed" : "macOS tiling is on")…"

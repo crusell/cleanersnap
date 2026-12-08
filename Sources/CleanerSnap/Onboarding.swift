@@ -138,7 +138,7 @@ private struct OnboardingView: View {
     private var tilingRow: some View {
         StepRow(symbol: "rectangle.split.2x1", title: "macOS tiling",
                 detail: status.tilingIsOn
-                    ? "macOS tiles windows at the edges too, and both would act. In the Windows section, turn off “Drag windows to screen edges to tile” and “Drag windows to menu bar to fill screen”. Until then only shortcuts work."
+                    ? "macOS tiles windows at the edges too, and both would act. In the Windows section, turn off “Drag windows to screen edges to tile” and “Drag windows to menu bar to fill screen”. Until the first is off, only shortcuts work."
                     : "Off, so drag snapping can work.",
                 isDone: !status.tilingIsOn, isNext: status.trusted && !status.tapFailed,
                 button: "Open Settings") { SystemSettings.open(.desktopAndDock) }

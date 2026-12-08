@@ -367,6 +367,18 @@ private struct Desk {
         #expect(desk.waiting.isEmpty && desk.done.isEmpty && desk.looks == 0)
     }
 
+    @Test func topEdgeLeftToSystem() {
+        var desk = Desk()
+        desk.tracker.leavesTopToSystem = true
+        desk.dragWindow(to: 0, 500)
+        desk.drag(0, 80)
+        desk.drag(0, 10)
+        desk.drag(700, 0)
+        desk.up(700, 0)
+        #expect(desk.shown == [.leftHalf, .topLeft, nil])
+        #expect(desk.commits.isEmpty)
+    }
+
     // MARK: Edges between displays
 
     @Test func passingToAnotherDisplayShowsNothing() {

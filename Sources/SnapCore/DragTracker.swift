@@ -64,6 +64,8 @@ public struct DragTracker {
     public var isPaused = false
     /// macOS tiles while Option is held, so such a drag is left to it.
     public var leavesOptionToSystem = false
+    /// macOS fills the screen with a window dragged to the menu bar, so nothing snaps there.
+    public var leavesTopToSystem = false
 
     private var gesture: Gesture?
     private var gestures = 0
@@ -159,7 +161,9 @@ public struct DragTracker {
         guard var g = gesture, g.hasMoved, let window = g.window else { return [] }
         var effects: [Effect] = []
 
-        let zone = Zones.action(at: g.point, displays: g.displays)
+        var zone = Zones.action(at: g.point, displays: g.displays)
+        if leavesTopToSystem, let display = zone?.display,
+           g.point.y < max(display.visible.minY, display.frame.minY + Zones.depth) { zone = nil }
         if zone?.action != g.zone?.action || zone?.display.id != g.zone?.display.id || zone?.needsDwell != g.zone?.needsDwell {
             // Once the preview is up it follows the pointer along the display's edges without waiting again.
             g.hasDwelt = zone.map { !$0.needsDwell || $0.display.id == g.shown?.display.id } ?? false

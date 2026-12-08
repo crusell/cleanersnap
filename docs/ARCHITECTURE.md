@@ -34,6 +34,6 @@
 
 ## macOS tiling
 
-While macOS tiles windows on edge drags itself, drag snapping is paused. The settings are read from `com.apple.WindowManager`, where a missing key means on. They are never changed. To snap anyway:
+While macOS tiles windows on edge drags itself (`EnableTilingByEdgeDrag`), drag snapping is paused. If only its menu bar setting is on (`EnableTopTilingByEdgeDrag`), just the menu bar area is left to macOS. The settings are read from `com.apple.WindowManager` and never changed. A missing key means on, except that a missing menu bar setting follows the edge setting, as System Settings shows it. To snap anyway:
 
     defaults write org.cleanersnap.CleanerSnap IgnoreSystemTiling -bool true

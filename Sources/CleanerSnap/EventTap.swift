@@ -48,8 +48,9 @@ final class EventTap {
         port = nil
     }
 
-    func set(paused: Bool, leavesOptionToSystem: Bool) {
-        tracker.leavesOptionToSystem = leavesOptionToSystem
+    func set(paused: Bool, tiling: SystemTiling) {
+        tracker.leavesOptionToSystem = tiling.usesOption
+        tracker.leavesTopToSystem = tiling.takesTopEdge
         guard paused != tracker.isPaused else { return }
         tracker.isPaused = paused
         reset()

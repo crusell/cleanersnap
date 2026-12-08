@@ -40,7 +40,7 @@ Version 0.1.0 is being tested and has no download yet. Until then, [build it fro
 Open the DMG, drag CleanerSnap to Applications and open it. The welcome guide has two steps:
 
 1. **Accessibility access.** CleanerSnap needs it to move windows. Nothing is read or recorded.
-2. **macOS tiling.** macOS also tiles windows at the screen edges. In System Settings › Desktop & Dock, turn off *Drag windows to screen edges to tile* and *Drag windows to menu bar to fill screen*. Until then drag snapping is paused; shortcuts and the menu work. CleanerSnap never changes system settings.
+2. **macOS tiling.** macOS also tiles windows at the screen edges. In System Settings › Desktop & Dock, turn off *Drag windows to screen edges to tile* and *Drag windows to menu bar to fill screen*. While the first is on, drag snapping is paused; shortcuts and the menu work. While only the second is on, just the top edge is left to macOS. CleanerSnap never changes system settings.
 
 The only network connection is the update check against GitHub Releases. Updates are signed, and automatic checks can be turned off in Settings.
 
