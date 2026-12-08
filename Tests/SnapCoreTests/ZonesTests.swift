@@ -57,16 +57,19 @@ private func zone(_ x: CGFloat, _ y: CGFloat, _ displays: Display...) -> Zone? {
     func standingDisplay(display: Display) {
         let f = display.frame, w = f.width, h = f.height
         func action(_ x: CGFloat, _ y: CGFloat) -> SnapAction? { zone(f.minX + x, f.minY + y, display)?.action }
-        // Both sides between the corners, in three equal parts.
+        // The left side between the corners, in three equal parts.
         let part = (h - 200) / 3
-        for x in [0, w - 1] {
-            #expect(action(x, 100) == .leftThird)
-            #expect(action(x, 100 + part - 1) == .leftThird)
-            #expect(action(x, 100 + part + 1) == .centreThird)
-            #expect(action(x, 100 + 2 * part - 1) == .centreThird)
-            #expect(action(x, 100 + 2 * part + 1) == .rightThird)
-            #expect(action(x, h - 101) == .rightThird)
-        }
+        #expect(action(0, 100) == .leftThird)
+        #expect(action(0, 100 + part - 1) == .leftThird)
+        #expect(action(0, 100 + part + 1) == .centreThird)
+        #expect(action(0, 100 + 2 * part - 1) == .centreThird)
+        #expect(action(0, 100 + 2 * part + 1) == .rightThird)
+        #expect(action(0, h - 101) == .rightThird)
+        // The right side, in two.
+        #expect(action(w - 1, 100) == .topHalf)
+        #expect(action(w - 1, h / 2 - 1) == .topHalf)
+        #expect(action(w - 1, h / 2) == .bottomHalf)
+        #expect(action(w - 1, h - 101) == .bottomHalf)
         #expect(action(100, h - 1) == .leftHalf)
         #expect(action(w / 2 - 1, h - 1) == .leftHalf)
         #expect(action(w / 2, h - 1) == .rightHalf)
@@ -78,7 +81,7 @@ private func zone(_ x: CGFloat, _ y: CGFloat, _ displays: Display...) -> Zone? {
 
     @Test func onlyTheSharedSideOfAStandingDisplayNeedsDwell() {
         #expect(zone(1512, 500, .main, .standing) == Zone(.centreThird, .standing, dwell: true))
-        #expect(zone(2591, 500, .main, .standing) == Zone(.centreThird, .standing, dwell: false))
+        #expect(zone(2591, 500, .main, .standing) == Zone(.topHalf, .standing, dwell: false))
     }
 
     @Test func outsideEveryDisplayIsNoZone() {

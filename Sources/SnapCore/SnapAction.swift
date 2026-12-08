@@ -1,5 +1,5 @@
 public enum SnapAction: String, CaseIterable, Codable, Sendable {
-    case leftHalf, rightHalf, maximise
+    case leftHalf, rightHalf, topHalf, bottomHalf, maximise
     case topLeft, topRight, bottomLeft, bottomRight
     case leftThird, centreThird, rightThird
     case restore, centre, nextDisplay
@@ -9,7 +9,7 @@ public enum SnapAction: String, CaseIterable, Codable, Sendable {
 extension SnapAction {
     /// The order and headings used wherever all actions are listed.
     public static let groups: [(title: String, actions: [SnapAction])] = [
-        ("Halves", [.leftHalf, .rightHalf]),
+        ("Halves", [.leftHalf, .rightHalf, .topHalf, .bottomHalf]),
         ("Quarters", [.topLeft, .topRight, .bottomLeft, .bottomRight]),
         ("Thirds", [.leftThird, .centreThird, .rightThird]),
         ("Other", [.maximise, .restore, .centre, .nextDisplay]),
@@ -25,6 +25,8 @@ extension SnapAction {
         switch self {
         case .leftHalf: "Left half"
         case .rightHalf: "Right half"
+        case .topHalf: "Top half"
+        case .bottomHalf: "Bottom half"
         case .maximise: "Maximise"
         case .topLeft: "Top left quarter"
         case .topRight: "Top right quarter"

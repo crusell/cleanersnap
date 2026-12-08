@@ -7,6 +7,8 @@ public enum Targets {
         return switch action {
         case .leftHalf: cut(visible, x: 0, 1 / 2)
         case .rightHalf: cut(visible, x: 1 / 2, 1)
+        case .topHalf: cut(visible, x: 0, 1, y: 0, 1 / 2)
+        case .bottomHalf: cut(visible, x: 0, 1, y: 1 / 2, 1)
         case .maximise: cut(visible, x: 0, 1)
         case .topLeft: cut(visible, x: 0, 1 / 2, y: 0, 1 / 2)
         case .topRight: cut(visible, x: 1 / 2, 1, y: 0, 1 / 2)
@@ -23,7 +25,7 @@ public enum Targets {
         }
     }
 
-    /// As `rect(for:on:)`, but repeating a left or right half goes half, two thirds, one third, half.
+    /// As `rect(for:on:)`, but repeating a half goes half, two thirds, one third, half.
     /// `current` is `RestoreTable.target(for:at:)` if there is one, otherwise the window's frame.
     public static func cycle(current: CGRect, action: SnapAction, display: Display) -> CGRect? {
         let visible = display.visible
@@ -31,6 +33,8 @@ public enum Targets {
         switch action {
         case .leftHalf: steps = [cut(visible, x: 0, 1 / 2), cut(visible, x: 0, 2 / 3), cut(visible, x: 0, 1 / 3)]
         case .rightHalf: steps = [cut(visible, x: 1 / 2, 1), cut(visible, x: 1 / 3, 1), cut(visible, x: 2 / 3, 1)]
+        case .topHalf: steps = [1 / 2, 2 / 3, 1 / 3].map { cut(visible, x: 0, 1, y: 0, $0) }
+        case .bottomHalf: steps = [1 / 2, 1 / 3, 2 / 3].map { cut(visible, x: 0, 1, y: $0, 1) }
         default: return rect(for: action, on: display)
         }
         guard let i = steps.firstIndex(where: { current.isClose(to: $0) }) else { return steps[0] }

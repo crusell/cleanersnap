@@ -6,6 +6,7 @@ import Testing
 @Suite struct ShortcutTests {
     @Test(arguments: [
         (SnapAction.leftHalf, kVK_LeftArrow, "⌃⌥←"), (.rightHalf, kVK_RightArrow, "⌃⌥→"),
+        (.topHalf, kVK_UpArrow, "⌃⌥⌘↑"), (.bottomHalf, kVK_DownArrow, "⌃⌥⌘↓"),
         (.maximise, kVK_UpArrow, "⌃⌥↑"), (.restore, kVK_DownArrow, "⌃⌥↓"),
         (.centre, kVK_ANSI_C, "⌃⌥C"), (.nextDisplay, kVK_RightArrow, "⌃⌥⌘→"),
         (.topLeft, kVK_ANSI_U, "⌃⌥U"), (.topRight, kVK_ANSI_I, "⌃⌥I"),

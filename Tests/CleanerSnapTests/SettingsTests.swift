@@ -61,6 +61,19 @@ import Testing
         }
     }
 
+    @Test func shortcutsSavedBeforeTopAndBottomHalvesGetOnlyThose() throws {
+        try withDefaults { defaults in
+            var old = ShortcutTable.defaults
+            for action in [SnapAction.topHalf, .bottomHalf, .keepApp] { old[action] = nil }
+            defaults.set(try JSONEncoder().encode(old.saved), forKey: "Shortcuts")
+            defaults.set(2, forKey: "ShortcutsKnowTiling")
+            let settings = Settings(defaults)
+            #expect(settings.shortcuts[.topHalf] == SnapAction.topHalf.defaultShortcut && settings.shortcuts[.keepApp] == nil)
+            settings.shortcuts[.topHalf] = nil
+            #expect(Settings(defaults).shortcuts[.topHalf] == nil)
+        }
+    }
+
     @Test func restoreDefaults() {
         withDefaults { defaults in
             let settings = Settings(defaults)

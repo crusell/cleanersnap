@@ -27,6 +27,8 @@ extension SnapAction {
         return switch self {
         case .leftHalf: keys(0x7B, "←")
         case .rightHalf: keys(0x7C, "→")
+        case .topHalf: keys(0x7E, "↑", plus: Shortcut.command)
+        case .bottomHalf: keys(0x7D, "↓", plus: Shortcut.command)
         case .maximise: keys(0x7E, "↑")
         case .restore: keys(0x7D, "↓")
         case .centre: keys(0x08, "C")

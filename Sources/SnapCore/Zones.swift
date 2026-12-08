@@ -35,8 +35,10 @@ public enum Zones {
             action = .bottomLeft
         } else if nearBottom && nearRight {
             action = .bottomRight
-        } else if display.isStanding, onLeft || onRight {
+        } else if display.isStanding, onLeft {
             action = third(p.y - f.minY, of: f.height)
+        } else if display.isStanding, onRight {
+            action = p.y < f.midY ? .topHalf : .bottomHalf
         } else if display.isStanding, onBottom {
             action = p.x < f.midX ? .leftHalf : .rightHalf
         } else if onLeft {

@@ -6,6 +6,8 @@ import Testing
     @Test(arguments: [
         (SnapAction.leftHalf, rect(0, 33, 756, 879)),
         (.rightHalf, rect(756, 33, 756, 879)),
+        (.topHalf, rect(0, 33, 1512, 440)),
+        (.bottomHalf, rect(0, 473, 1512, 439)),
         (.maximise, rect(0, 33, 1512, 879)),
         (.topLeft, rect(0, 33, 756, 440)),
         (.topRight, rect(756, 33, 756, 440)),
@@ -37,6 +39,7 @@ import Testing
 
     @Test(arguments: Display.all + [.standing, .standingLeft], [
         [SnapAction.leftHalf, .rightHalf],
+        [.topHalf, .bottomHalf],
         [.topLeft, .topRight, .bottomLeft, .bottomRight],
         [.leftThird, .centreThird, .rightThird],
     ])
@@ -52,6 +55,8 @@ import Testing
     @Test(arguments: [
         (SnapAction.leftHalf, [rect(0, 33, 756, 879), rect(0, 33, 1008, 879), rect(0, 33, 504, 879), rect(0, 33, 756, 879)]),
         (.rightHalf, [rect(756, 33, 756, 879), rect(504, 33, 1008, 879), rect(1008, 33, 504, 879), rect(756, 33, 756, 879)]),
+        (.topHalf, [rect(0, 33, 1512, 440), rect(0, 33, 1512, 586), rect(0, 33, 1512, 293), rect(0, 33, 1512, 440)]),
+        (.bottomHalf, [rect(0, 473, 1512, 439), rect(0, 326, 1512, 586), rect(0, 619, 1512, 293), rect(0, 473, 1512, 439)]),
     ])
     func repeatingAHalfCycles(action: SnapAction, expected: [CGRect]) throws {
         var current = rect(300, 200, 640, 480)

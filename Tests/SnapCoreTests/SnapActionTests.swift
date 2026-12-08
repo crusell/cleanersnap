@@ -4,7 +4,7 @@ import Testing
 /// Saved settings use the raw values, so renaming a case would lose people's shortcuts.
 @Test func rawValuesAreStable() {
     #expect(SnapAction.allCases.map(\.rawValue) == [
-        "leftHalf", "rightHalf", "maximise", "topLeft", "topRight", "bottomLeft", "bottomRight",
+        "leftHalf", "rightHalf", "topHalf", "bottomHalf", "maximise", "topLeft", "topRight", "bottomLeft", "bottomRight",
         "leftThird", "centreThird", "rightThird", "restore", "centre", "nextDisplay",
         "tile", "makeMain", "float", "keepApp",
     ])

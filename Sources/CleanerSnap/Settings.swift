@@ -7,7 +7,7 @@ import SnapCore
 final class Settings {
     static let shared = Settings(.standard)
 
-    /// 1 (saved as true) once tiling existed, 2 with Keep app.
+    /// 1 (saved as true) once tiling existed, 2 with Keep app, 3 with top and bottom halves.
     private static let version = "ShortcutsKnowTiling"
     @ObservationIgnored private let defaults: UserDefaults
     /// Called after a change that the menu, the shortcuts or drag snapping must follow.
@@ -16,7 +16,7 @@ final class Settings {
     var shortcuts: ShortcutTable {
         didSet {
             // The defaults are not saved, so there is nothing to decode at launch.
-            defaults.set(2, forKey: Self.version)
+            defaults.set(3, forKey: Self.version)
             defaults.set(shortcuts == .defaults ? nil : try? JSONEncoder().encode(shortcuts.saved), forKey: "Shortcuts")
             onChange()
         }
@@ -62,6 +62,7 @@ final class Settings {
             let version = defaults.integer(forKey: Self.version)
             if version < 1 { shortcuts.addMissing([.tile, .makeMain, .float]) }
             if version < 2 { shortcuts.addMissing([.keepApp]) }
+            if version < 3 { shortcuts.addMissing([.topHalf, .bottomHalf]) }
         }
         self.shortcuts = shortcuts
         keptApps = defaults.dictionary(forKey: "KeptApps") as? [String: String] ?? [:]

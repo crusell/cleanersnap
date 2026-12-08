@@ -94,13 +94,14 @@ private extension Zone {
     var edge: CGPoint {
         switch action {
         case .leftHalf: CGPoint(x: 0, y: 0.5)
-        case .rightHalf: CGPoint(x: 1, y: 0.5)
+        // Top and bottom halves are only at the right edge of a standing display.
+        case .rightHalf, .topHalf, .bottomHalf: CGPoint(x: 1, y: 0.5)
         case .topLeft: CGPoint(x: 0, y: 1)
         case .topRight: CGPoint(x: 1, y: 1)
         case .bottomLeft: CGPoint(x: 0, y: 0)
         case .bottomRight: CGPoint(x: 1, y: 0)
-        // On a standing display both sides lead to the same thirds.
-        case .leftThird, .centreThird, .rightThird: CGPoint(x: 0.5, y: display.isStanding ? 0.5 : 0)
+        // On a standing display the thirds are at the left edge.
+        case .leftThird, .centreThird, .rightThird: display.isStanding ? CGPoint(x: 0, y: 0.5) : CGPoint(x: 0.5, y: 0)
         default: CGPoint(x: 0.5, y: 1)
         }
     }
