@@ -139,7 +139,8 @@ private struct OnboardingView: View {
         StepRow(symbol: "rectangle.split.2x1", title: "macOS tiling",
                 detail: status.tilingIsOn
                     ? "macOS tiles windows at the edges too, and both would act. In the Windows section, turn off “Drag windows to screen edges to tile” and “Drag windows to menu bar to fill screen”. Until the first is off, only shortcuts work."
-                    : "Off, so drag snapping can work.",
+                    // Until it is first changed, macOS does not store the menu bar setting, so its state is only assumed.
+                    : "Off, so drag snapping can work. Check that “Drag windows to menu bar to fill screen” is off too.",
                 isDone: !status.tilingIsOn, isNext: status.trusted && !status.tapFailed,
                 button: "Open Settings") { SystemSettings.open(.desktopAndDock) }
     }
