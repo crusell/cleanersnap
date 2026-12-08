@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private let draggingItem = NSMenuItem(title: "Snap by Dragging", action: #selector(toggleDragging), keyEquivalent: "")
     private let mover = WindowMover()
     private lazy var tap = EventTap(mover: mover)
+    private lazy var tiler = Tiler(mover: mover)
     private let settings = Settings.shared
     private let guideStatus = GuideStatus()
     private lazy var updater = Updater()
@@ -40,9 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         workspace.addObserver(self, selector: #selector(updateDragging), name: NSWorkspace.didWakeNotification, object: nil)
         workspace.addObserver(self, selector: #selector(updateDragging), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
         workspace.addObserver(self, selector: #selector(endDrag), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(endDrag),
+        NotificationCenter.default.addObserver(self, selector: #selector(displaysChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         tap.recheck = { [weak self] in self?.updateDragging() }
+        tap.dropped = { [weak self] in self?.tiler.dropped(at: $0) }
         isDraggingReady = true
         updateDragging()
     }
@@ -54,7 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let trusted = access.check()
         let tiling = SystemTiling.current()
         let isOn = settings.snapsByDragging
-        tap.set(paused: !isOn || tiling.pausesDragging, tiling: tiling)
+        // The benchmarks must leave the user's windows alone.
+        tiler.set(trusted && !SystemTiling.isStageManagerOn && !Bench.isRunning ? settings.tiledDisplays : [])
+        tap.set(paused: !isOn || tiling.pausesDragging, tiling: tiling, tiled: tiler.displays)
         var tapFailed = false
         if trusted { tapFailed = !tap.start() } else { tap.stop() }
         guideStatus.update(trusted: trusted, tapFailed: tapFailed, tilingIsOn: tiling.pausesDragging || tiling.takesTopEdge)
@@ -67,6 +71,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc private func endDrag() { tap.reset() }
+
+    @objc private func displaysChanged() {
+        tap.reset()
+        updateDragging()
+    }
 
     private func accessChanged() {
         let trusted = access.trusted
@@ -96,9 +105,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         guard access.check(), let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else {
             return NSSound.beep()
         }
-        mover.perform(action, pid: pid, displays: Displays.current()) { outcome in
-            if outcome == .cannotMove { DispatchQueue.main.async { NSSound.beep() } }
+        let displays = Displays.current()
+        if action == .tile {
+            return mover.findDisplay(pid: pid, displays: displays) { display in
+                DispatchQueue.main.async { self.toggleTiling(of: display ?? self.displayAtPointer()) }
+            }
         }
+        mover.perform(action, pid: pid, displays: displays) { outcome in
+            DispatchQueue.main.async {
+                if outcome == .cannotMove { NSSound.beep() }
+                self.tiler.poke(after: 0)
+            }
+        }
+    }
+
+    private func displayAtPointer() -> Display? {
+        let displays = Displays.current()
+        let point = Displays.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero))
+        return displays.index(holding: point).map { displays[$0] }
+    }
+
+    private func toggleTiling(of display: Display?) {
+        guard let display, !SystemTiling.isStageManagerOn else { return NSSound.beep() }
+        settings.tiledDisplays.formSymmetricDifference([Tiler.uuid(display.id)])
     }
 
     @objc private func appQuit(_ notification: Notification) {
@@ -158,11 +187,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        item.action != #selector(performItem) || access.trusted
+        guard item.action == #selector(performItem) else { return true }
+        let action = item.representedObject as? SnapAction
+        if action == .tile {
+            // The menu bar belongs to the display the pointer is on.
+            item.state = displayAtPointer().map { settings.tiledDisplays.contains(Tiler.uuid($0.id)) } == true ? .on : .off
+            if SystemTiling.isStageManagerOn { return false }
+        }
+        return access.trusted && (action != .makeMain && action != .float || tiler.isOn)
     }
 
     @objc private func performItem(_ item: NSMenuItem) {
-        if let action = item.representedObject as? SnapAction { perform(action) }
+        guard let action = item.representedObject as? SnapAction else { return }
+        if action == .tile { toggleTiling(of: displayAtPointer()) } else { perform(action) }
     }
 
     @objc private func toggleDragging() {

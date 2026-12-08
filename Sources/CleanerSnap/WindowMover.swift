@@ -16,7 +16,7 @@ actor WindowMover {
 
     private struct NotAnswering: Error {}
 
-    private struct Move {
+    struct Move {
         let window: AXUIElement
         let pid: pid_t
         let target: CGRect
@@ -30,10 +30,10 @@ actor WindowMover {
         var seen: CGRect?
     }
 
-    private let queue = DispatchSerialQueue(label: "ax", qos: .userInteractive)
+    let queue = DispatchSerialQueue(label: "ax", qos: .userInteractive)
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
-    private var table = RestoreTable<AXUIElement>() {
+    var table = RestoreTable<AXUIElement>() {
         didSet {
             let frames = table.snapped
             snapped.withLock { $0 = frames }
@@ -46,10 +46,15 @@ actor WindowMover {
     /// Moves waiting for their second look, by number.
     private var unsettled: [Int: Move] = [:]
     private var count = 0
+    var tiles = Tiles()
 
     init() {
         // On the system-wide element this is the timeout for every element in the process.
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.4)
+    }
+
+    nonisolated func onQueue(_ body: @escaping @Sendable (isolated WindowMover) -> Void) {
+        queue.async { self.assumeIsolated { body($0) } }
     }
 
     /// Acts on the app's focused window. `done` is called on the mover's queue.
@@ -61,6 +66,17 @@ actor WindowMover {
                 let moved = mover.answering(pid) { try mover.move(action, pid: pid, displays: displays) }
                 done(moved == true ? .moved : .cannotMove)
             }
+        }
+    }
+
+    /// The display that holds the app's focused window; nil if there is none.
+    nonisolated func findDisplay(pid: pid_t, displays: [Display], done: @escaping @Sendable (Display?) -> Void) {
+        onQueue { mover in
+            let frame = mover.answering(pid) {
+                let window: AXUIElement? = try mover.value(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute)
+                return try window.flatMap { try mover.frame(of: $0) }
+            }
+            done((frame ?? nil).flatMap { displays.index(holding: $0) }.map { displays[$0] })
         }
     }
 
@@ -98,12 +114,13 @@ actor WindowMover {
             self.assumeIsolated { mover in
                 mover.table.removeAll(pid: pid)
                 mover.skipped[pid] = nil
+                mover.stopObserving(pid)
             }
         }
     }
 
     /// Runs `body` unless the app failed to answer in the last two seconds; nil if it does not answer now.
-    private func answering<T>(_ pid: pid_t, _ body: () throws -> T) -> T? {
+    func answering<T>(_ pid: pid_t, _ body: () throws -> T) -> T? {
         if let until = skipped[pid], .now < until { return nil }
         skipped[pid] = nil
         do {
@@ -120,6 +137,7 @@ actor WindowMover {
         let app = AXUIElementCreateApplication(pid)
         guard let window: AXUIElement = try value(app, kAXFocusedWindowAttribute),
               try isMovable(window), let current = try frame(of: window) else { return false }
+        if let done = try tile(action, window, at: current, displays: displays) { return done }
         let snappedTo = table.target(for: window, at: current)
         guard let (target, display) = Targets.destination(for: action, frame: current, snappedTo: snappedTo,
                                                           earlier: table.earlier(for: window), displays: displays)
@@ -133,7 +151,7 @@ actor WindowMover {
         return true
     }
 
-    private func isMovable(_ window: AXUIElement) throws -> Bool {
+    func isMovable(_ window: AXUIElement) throws -> Bool {
         try value(window, kAXSubroleAttribute) == kAXStandardWindowSubrole && value(window, "AXFullScreen") != true
             && isSettable(window, kAXPositionAttribute)
     }
@@ -201,7 +219,7 @@ actor WindowMover {
     }
 
     /// Moves the window and returns the frame it took.
-    private func put(_ move: Move) throws -> CGRect? {
+    func put(_ move: Move) throws -> CGRect? {
         let window = move.window, target = move.target
         var result: CGRect?
         try withoutAnimation(AXUIElementCreateApplication(move.pid)) {
@@ -217,6 +235,11 @@ actor WindowMover {
                 }
             }
             result = try frame(of: window).map { try align($0, move) }
+            // AppKit does not shrink a window that reaches below the screen. Now that it is inside, it may.
+            if move.resizes, let size = result?.size, size.height > target.height + 2 {
+                try set(window, size: target.size)
+                result = try frame(of: window).map { try align($0, move) }
+            }
         }
         if let result, let from = move.snapsFrom {
             table.record(window, pid: move.pid, from: from, to: target)
@@ -237,7 +260,7 @@ actor WindowMover {
         Placement.resolve(actual: frame.size, target: move.target, display: move.display).origin
     }
 
-    private static var isButtonDown: Bool { CGEventSource.buttonState(.combinedSessionState, button: .left) }
+    static var isButtonDown: Bool { CGEventSource.buttonState(.combinedSessionState, button: .left) }
 
     /// Some apps change size a moment after they were asked to.
     private func lookAgain(at move: Move) {
@@ -280,20 +303,20 @@ actor WindowMover {
 
     // MARK: Accessibility. Only an app that does not answer is an error; anything else it refuses is nil or ignored.
 
-    private func value<T>(_ element: AXUIElement, _ attribute: String) throws -> T? {
+    func value<T>(_ element: AXUIElement, _ attribute: String) throws -> T? {
         var result: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &result)
         if error == .cannotComplete { throw NotAnswering() }
         return error == .success ? result as? T : nil
     }
 
-    private func isSettable(_ element: AXUIElement, _ attribute: String) throws -> Bool {
+    func isSettable(_ element: AXUIElement, _ attribute: String) throws -> Bool {
         var settable: DarwinBoolean = false
         if AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) == .cannotComplete { throw NotAnswering() }
         return settable.boolValue
     }
 
-    private func frame(of window: AXUIElement) throws -> CGRect? {
+    func frame(of window: AXUIElement) throws -> CGRect? {
         var origin = CGPoint.zero
         var size = CGSize.zero
         guard let position: AXValue = try value(window, kAXPositionAttribute),

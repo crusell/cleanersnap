@@ -8,7 +8,11 @@ final class EventTap {
     /// Carries out what the tracker decides. The benchmark replaces it.
     var perform: (DragTracker.Effect) -> Void = { _ in }
 
+    /// Called when the button is released after a drag of any kind.
+    var dropped: (CGPoint) -> Void = { _ in }
+
     private var tracker = DragTracker()
+    private var pressed = CGPoint.zero
     private var port: CFMachPort?
     private var source: CFRunLoopSource?
     private lazy var preview = PreviewPanel()
@@ -48,7 +52,8 @@ final class EventTap {
         port = nil
     }
 
-    func set(paused: Bool, tiling: SystemTiling) {
+    func set(paused: Bool, tiling: SystemTiling, tiled: Set<CGDirectDisplayID>) {
+        tracker.tiled = tiled
         tracker.leavesOptionToSystem = tiling.usesOption
         tracker.leavesTopToSystem = tiling.takesTopEdge
         guard paused != tracker.isPaused else { return }
@@ -62,9 +67,14 @@ final class EventTap {
     /// Runs for every event, so it only does arithmetic. Questions to WindowServer and apps go to other queues.
     func handle(_ type: CGEventType, _ event: CGEvent) {
         switch type {
-        case .leftMouseDown: apply(tracker.down(event.location))
+        case .leftMouseDown:
+            pressed = event.location
+            apply(tracker.down(pressed))
         case .leftMouseDragged: apply(tracker.dragged(event.location, option: event.flags.contains(.maskAlternate)))
-        case .leftMouseUp: apply(tracker.up(event.location, option: event.flags.contains(.maskAlternate)))
+        case .leftMouseUp:
+            let point = event.location
+            apply(tracker.up(point, option: event.flags.contains(.maskAlternate)))
+            if hypot(point.x - pressed.x, point.y - pressed.y) > 4 { dropped(point) }
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             reset()
             DispatchQueue.main.async { self.recheck() }

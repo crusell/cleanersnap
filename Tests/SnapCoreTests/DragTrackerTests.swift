@@ -379,6 +379,14 @@ private struct Desk {
         #expect(desk.commits.isEmpty)
     }
 
+    @Test func nothingSnapsOnATiledDisplay() {
+        var desk = Desk()
+        desk.tracker.tiled = [Display.main.id]
+        desk.dragWindow(to: 0, 500)
+        desk.up(0, 500)
+        #expect(desk.shown.isEmpty && desk.commits.isEmpty)
+    }
+
     // MARK: Edges between displays
 
     @Test func passingToAnotherDisplayShowsNothing() {

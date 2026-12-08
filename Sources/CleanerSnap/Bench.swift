@@ -7,6 +7,7 @@ import SnapCore
 ///   --bench-idle <seconds> [--open-settings]
 ///   --bench-handler
 ///   --bench-preview
+///   --bench-tile [--fixture <path to SnapFixture>]
 ///   --bench-snap [--min WxH] [--fixed] [--enhanced] [--hang] [--fixture <path to SnapFixture>]
 enum Bench {
     private static let arguments = CommandLine.arguments
@@ -29,6 +30,9 @@ enum Bench {
             handler()
         } else if arguments.contains("--bench-preview") {
             Task { await preview() }
+        } else if arguments.contains("--bench-tile") {
+            guard trusted else { finish(["bench": "tile", "trusted": false, "skipped": true]) }
+            Task { await tile() }
         } else if arguments.contains("--bench-snap") {
             guard trusted else { finish(["bench": "snap", "trusted": false, "skipped": true]) }
             Task { await snap() }
@@ -151,13 +155,96 @@ enum Bench {
                ok: p95 < 8 && first < 8)
     }
 
+    // MARK: Tiling
+
+    /// Tiles the main display for SnapFixture's windows only, and checks after every change that they fill it.
+    private static func tile() async {
+        let fixture = Process(), commands = Pipe()
+        fixture.executableURL = fixtureURL
+        fixture.arguments = ["--commands"]
+        fixture.standardInput = commands
+        do { try fixture.run() } catch { finish(["bench": "tile", "error": "\(error)"], ok: false) }
+        let pid = fixture.processIdentifier
+        try? await Task.sleep(for: .seconds(2))
+        guard let display = Displays.current().first else { finish(["bench": "tile", "error": "no display"], ok: false) }
+        let mover = WindowMover(), tiler = Tiler(mover: mover, only: pid)
+        tiler.set([Tiler.uuid(display.id)])
+        try? await Task.sleep(for: .milliseconds(500))
+
+        func windows() -> [ScreenWindow] { WindowProbe.onScreen().filter { $0.pid == pid } }
+        func fill(_ frames: [CGRect], _ windows: [ScreenWindow]) -> Bool {
+            frames.count == windows.count && frames.allSatisfy { frame in windows.contains { $0.frame.isClose(to: frame) } }
+        }
+        var times: [Double] = [], failures: [String] = [], checks = 0
+        /// `expected` tiles once the windows on screen have changed, and nothing moving a second later.
+        func check(_ name: String, _ expected: [CGRect], _ change: () -> Void) async {
+            checks += 1
+            let before = Set(windows().map(\.id)), start = ContinuousClock.now
+            var changed = start, done: ContinuousClock.Instant?
+            change()
+            while done == nil, .now - start < .seconds(3) {
+                try? await Task.sleep(for: .milliseconds(2))
+                let now = windows()
+                if changed == start, Set(now.map(\.id)) != before { changed = .now }
+                if fill(expected, now) { done = .now }
+            }
+            try? await Task.sleep(for: .seconds(1))
+            if let done, fill(expected, windows()) {
+                if changed != start { times.append(max(0, (done - changed) / .milliseconds(1))) }
+            } else {
+                failures.append("\(name): \(windows().map(\.frame)), wanted \(expected)")
+            }
+        }
+        func send(_ command: String) -> () -> Void { { commands.fileHandleForWriting.write(Data((command + "\n").utf8)) } }
+        func act(_ action: SnapAction) -> () -> Void {
+            { mover.perform(action, pid: pid, displays: [display]) { _ in DispatchQueue.main.async { tiler.poke(after: 0) } } }
+        }
+        func tiles(_ count: Int, _ ratio: CGFloat? = nil) -> [CGRect] { Tiling.frames(count: count, on: display, ratio: ratio) }
+
+        for round in 1...5 {
+            for (command, count) in [("open", 1), ("open", 2), ("open", 3), ("open", 4), ("mini", 3), ("demini", 4), ("hide", 0), ("unhide", 4),
+                                     ("tab", 4), ("switch", 4), ("switch", 4), ("close", 4), ("close", 3), ("close", 2)] {
+                await check("\(round) \(command)", tiles(count), send(command))
+            }
+            // The last window opened has the focus and is the second tile.
+            if round == 5 {
+                // Only the app in front has a focused window for sure.
+                NSRunningApplication(processIdentifier: pid)?.activate()
+                let half = tiles(2)
+                await check("wider", tiles(2, 0.55), act(.rightHalf))
+                await check("narrower", half, act(.leftHalf))
+                await check("fill", [half[0], tiles(1)[0]], act(.maximise))
+                await check("restore", half, act(.restore))
+                await check("main", half, act(.makeMain))
+                if let front = windows().first, !front.frame.isClose(to: half[0]) { failures.append("main: at \(front.frame)") }
+                await check("fill as main", [tiles(1)[0], half[1]], act(.maximise))
+                await check("restore as main", half, act(.restore))
+                act(.float)()
+                try? await Task.sleep(for: .seconds(1))
+                if !windows().contains(where: { $0.frame.isClose(to: tiles(1)[0]) }) { failures.append("float: \(windows().map(\.frame))") }
+                await check("tile again", half, act(.float))
+            }
+            await check("\(round) last but one", tiles(1), send("close"))
+            await check("\(round) last", [], send("close"))
+        }
+        kill(pid, SIGKILL)
+        times.sort()
+        let median = times.isEmpty ? 0 : times[times.count / 2], p95 = times.isEmpty ? 0 : times[times.count * 95 / 100]
+        finish(["bench": "tile", "trusted": true, "checks": checks, "median_ms": median, "p95_ms": p95, "max_ms": times.last ?? 0,
+                "failed": failures.count, "failures": Array(failures.prefix(8))], ok: failures.isEmpty)
+    }
+
     // MARK: Snapping
+
+    private static var fixtureURL: URL {
+        argument(after: "--fixture").map { URL(filePath: $0) }
+            ?? Bundle.main.executableURL!.deletingLastPathComponent().appending(path: "SnapFixture")
+    }
 
     /// Starts SnapFixture and moves its window only, checking the result with WindowServer.
     private static func snap() async {
         let fixture = Process()
-        fixture.executableURL = argument(after: "--fixture").map { URL(filePath: $0) }
-            ?? Bundle.main.executableURL!.deletingLastPathComponent().appending(path: "SnapFixture")
+        fixture.executableURL = fixtureURL
         fixture.arguments = Array(arguments.dropFirst())
         do { try fixture.run() } catch { finish(["bench": "snap", "error": "\(error)"], ok: false) }
         let pid = fixture.processIdentifier
@@ -182,7 +269,7 @@ enum Bench {
         let least = argument(after: "--min")?.split(separator: "x").compactMap { Double($0) } ?? [0, 0]
         // The extra halves go through the whole cycle, which starts over after Centre.
         let actions = ([.leftHalf, .centre, .leftHalf, .leftHalf, .leftHalf] + SnapAction.allCases)
-            .filter { $0 != .nextDisplay || displays.count > 1 }
+            .filter { ($0 != .nextDisplay || displays.count > 1) && ![.tile, .makeMain, .float].contains($0) }
         var times: [Double] = []
         var failures: [String] = []
         for _ in 1...20 {

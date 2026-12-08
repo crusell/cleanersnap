@@ -1,0 +1,105 @@
+import CoreGraphics
+import SnapCore
+import Testing
+
+private extension Display {
+    static let ultrawide = Display(id: 7, frame: rect(0, 0, 5120, 1440), visible: rect(0, 25, 5120, 1415))
+}
+
+@Suite struct TilingTests {
+    @Test(arguments: Display.all + [.standing, .standingLeft, .ultrawide], 1...9)
+    func fillsTheVisibleFrameWithoutOverlap(display: Display, count: Int) {
+        for ratio in [nil, 0.25, 0.6, 0.75] as [CGFloat?] {
+            let frames = Tiling.frames(count: count, on: display, ratio: ratio)
+            #expect(frames.count == count)
+            #expect(frames.allSatisfy { $0 == $0.integral && display.visible.contains($0) })
+            #expect(frames.reduce(0) { $0 + $1.width * $1.height } == display.visible.width * display.visible.height)
+            for (i, a) in frames.enumerated() {
+                for b in frames[(i + 1)...] { #expect(a.intersection(b).isEmpty) }
+            }
+        }
+    }
+
+    @Test func noWindows() { #expect(Tiling.frames(count: 0, on: .main).isEmpty) }
+
+    @Test func landscapeIsMainBesideRows() {
+        #expect(Tiling.frames(count: 3, on: .main) == [rect(0, 33, 756, 879), rect(756, 33, 756, 440), rect(756, 473, 756, 439)])
+        #expect(Tiling.frames(count: 2, on: .main, ratio: 0.75)[0].width == 1134)
+    }
+
+    @Test func standingIsRows() {
+        #expect(Tiling.frames(count: 4, on: .standing).allSatisfy { $0.width == 1080 })
+        #expect(Tiling.frames(count: 2, on: .standing)[0].height == 948)
+    }
+
+    @Test func ultrawideIsUpToThreeColumns() {
+        #expect(Tiling.frames(count: 2, on: .ultrawide).map(\.width) == [2560, 2560])
+        #expect(Tiling.frames(count: 3, on: .ultrawide).map(\.minX) == [0, 1707, 3413])
+        // One window in the middle column, two in the last.
+        #expect(Tiling.frames(count: 4, on: .ultrawide).map(\.minX) == [0, 1707, 3413, 3413])
+    }
+}
+
+@Suite struct TileOrderTests {
+    private func order(_ order: inout TileOrder, _ windows: [CGWindowID]) -> [CGWindowID] {
+        order.layout(windows, on: .main).map(\.id)
+    }
+
+    @Test func newWindowsJoinAtTheEnd() {
+        var o = TileOrder()
+        #expect(order(&o, [3, 1]) == [3, 1])
+        #expect(order(&o, [2, 1, 3]) == [3, 1, 2])
+    }
+
+    @Test func aWindowComesBackToItsPlace() {
+        var o = TileOrder()
+        _ = order(&o, [1, 2, 3])
+        #expect(order(&o, [1, 3]) == [1, 3])
+        #expect(order(&o, [9, 8]) == [9, 8])  // another Space
+        #expect(order(&o, [3, 2, 1]) == [1, 2, 3])
+    }
+
+    @Test func mainSwapAndRemove() {
+        var o = TileOrder()
+        _ = order(&o, [1, 2, 3])
+        o.makeMain(3)
+        #expect(o.ids == [3, 1, 2])
+        o.swap(3, 2)
+        #expect(o.ids == [2, 1, 3])
+        o.remove(1)
+        #expect(o.ids == [2, 3])
+        o.makeMain(7)
+        o.swap(7, 2)
+        #expect(o.ids == [2, 3])
+    }
+
+    @Test func anotherTabTakesThePlace() {
+        var o = TileOrder()
+        _ = order(&o, [1, 2, 3])
+        o.fill(2)
+        o.replace(2, with: 9)
+        #expect(o.ids == [1, 9, 3])
+        #expect(o.filling == 9)
+        o.replace(9, with: 3)
+        #expect(o.ids == [1, 9, 3])
+    }
+
+    @Test func fillingLeavesTheOthersInPlace() {
+        var o = TileOrder()
+        let before = o.layout([1, 2, 3], on: .main)
+        o.fill(2)
+        let after = o.layout([1, 2, 3], on: .main)
+        #expect(after[1].frame == Display.main.visible)
+        #expect(after[0].frame == before[0].frame && after[2].frame == before[2].frame)
+    }
+
+    @Test func resizingStopsAtTheLimits() {
+        var o = TileOrder()
+        o.resize(by: 0.05, count: 2, on: .main)
+        #expect(abs(o.ratio! - 0.55) < 0.001)
+        for _ in 1...9 { o.resize(by: 0.05, count: 2, on: .main) }
+        #expect(o.ratio == 0.75)
+        for _ in 1...20 { o.resize(by: -0.05, count: 2, on: .main) }
+        #expect(o.ratio == 0.25)
+    }
+}

@@ -5,13 +5,15 @@ import Testing
 
 @MainActor @Suite struct SettingsTests {
     /// Runs with settings of its own, which are removed afterwards.
-    private func withDefaults(_ body: (UserDefaults) -> Void) {
+    private func withDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
         // A path keeps the file out of ~/Library/Preferences, where removing the domain would leave it.
         let path = FileManager.default.temporaryDirectory.appending(path: "cleanersnap-\(UUID())").path
         let defaults = UserDefaults(suiteName: path)!
-        body(defaults)
-        defaults.removePersistentDomain(forName: path)
-        try? FileManager.default.removeItem(atPath: path + ".plist")
+        defer {
+            defaults.removePersistentDomain(forName: path)
+            try? FileManager.default.removeItem(atPath: path + ".plist")
+        }
+        try body(defaults)
     }
 
     @Test func firstLaunch() {
@@ -30,6 +32,20 @@ import Testing
             let read = Settings(defaults)
             #expect(!read.snapsByDragging && read.guideSeen)
             #expect(read.shortcuts == settings.shortcuts && read.shortcuts[.centre] == nil)
+        }
+    }
+
+    @Test func shortcutsSavedBeforeTilingGetItsDefaults() throws {
+        try withDefaults { defaults in
+            var old = ShortcutTable.defaults
+            for action in [SnapAction.tile, .makeMain, .float, .centre] { old[action] = nil }
+            old[.leftHalf] = SnapAction.float.defaultShortcut
+            defaults.set(try JSONEncoder().encode(old.saved), forKey: "Shortcuts")
+            let settings = Settings(defaults)
+            #expect(settings.shortcuts[.tile] == SnapAction.tile.defaultShortcut)
+            #expect(settings.shortcuts[.float] == nil && settings.shortcuts[.centre] == nil)
+            settings.shortcuts[.tile] = nil
+            #expect(Settings(defaults).shortcuts[.tile] == nil)
         }
     }
 

@@ -3,6 +3,7 @@ public enum SnapAction: String, CaseIterable, Codable, Sendable {
     case topLeft, topRight, bottomLeft, bottomRight
     case leftThird, centreThird, rightThird
     case restore, centre, nextDisplay
+    case tile, makeMain, float
 }
 
 extension SnapAction {
@@ -12,6 +13,7 @@ extension SnapAction {
         ("Quarters", [.topLeft, .topRight, .bottomLeft, .bottomRight]),
         ("Thirds", [.leftThird, .centreThird, .rightThird]),
         ("Other", [.maximise, .restore, .centre, .nextDisplay]),
+        ("Tiling", [.tile, .makeMain, .float]),
     ]
 
     public var title: String {
@@ -29,6 +31,9 @@ extension SnapAction {
         case .restore: "Restore"
         case .centre: "Centre"
         case .nextDisplay: "Next display"
+        case .tile: "Tile this display"
+        case .makeMain: "Make main window"
+        case .float: "Float window"
         }
     }
 }

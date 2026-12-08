@@ -67,6 +67,9 @@ public struct DragTracker {
     /// macOS fills the screen with a window dragged to the menu bar, so nothing snaps there.
     public var leavesTopToSystem = false
 
+    /// Displays where windows are tiled, so nothing snaps at their edges.
+    public var tiled: Set<CGDirectDisplayID> = []
+
     private var gesture: Gesture?
     private var gestures = 0
     private var dwells = 0
@@ -162,6 +165,7 @@ public struct DragTracker {
         var effects: [Effect] = []
 
         var zone = Zones.action(at: g.point, displays: g.displays)
+        if let id = zone?.display.id, tiled.contains(id) { zone = nil }
         if leavesTopToSystem, let display = zone?.display,
            g.point.y < max(display.visible.minY, display.frame.minY + Zones.depth) { zone = nil }
         if zone?.action != g.zone?.action || zone?.display.id != g.zone?.display.id || zone?.needsDwell != g.zone?.needsDwell {

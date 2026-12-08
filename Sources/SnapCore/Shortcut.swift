@@ -38,6 +38,9 @@ extension SnapAction {
         case .leftThird: keys(0x02, "D")
         case .centreThird: keys(0x03, "F")
         case .rightThird: keys(0x05, "G")
+        case .tile: keys(0x11, "T")
+        case .makeMain: keys(0x24, "↩")
+        case .float: keys(0x23, "P")
         }
     }
 }
@@ -92,6 +95,13 @@ public struct ShortcutTable: Equatable, Sendable {
         set {
             if let newValue { shortcuts = shortcuts.filter { !$0.value.isSameKeys(as: newValue) } }
             shortcuts[action] = newValue
+        }
+    }
+
+    /// Gives actions without a shortcut their default one, unless another action has it.
+    public mutating func addMissing(_ actions: [SnapAction]) {
+        for action in actions where shortcuts[action] == nil && !shortcuts.values.contains(where: action.defaultShortcut.isSameKeys) {
+            shortcuts[action] = action.defaultShortcut
         }
     }
 

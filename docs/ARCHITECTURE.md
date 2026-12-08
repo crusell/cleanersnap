@@ -32,6 +32,16 @@
 - It is checked at launch, when macOS announces a change, when the menu opens, at every snap, and once a second while the welcome guide is open. No timer runs otherwise.
 - If macOS refuses the tap although access is granted, the menu and the guide say that a relaunch is needed.
 
+## Tiling a display
+
+- `Tiling` and `TileOrder` in SnapCore decide where windows go. `Tiler` (main thread) hears that something may have changed; `WindowMover+Tiling` does the work on the `ax` queue.
+- There are no events, only passes. Each pass compares WindowServer's list of windows on screen with where they belong, so a missed notification is made good by the next pass. That list holds only the visible Spaces, which gives each Space its own layout without a Spaces API.
+- A window is matched with its Accessibility element by app and frame, and the match is checked before every move. While a window is animated the two differ, and it is left alone.
+- Moved and resized notifications are not observed, so our own moves cause no passes. A drag ends with the event tap hearing the button.
+- A window that is too large for its tile after 0.35 s floats. So does one that had to be put back more than three times in two seconds.
+- On a locked screen apps do not tell where their windows are, so nothing is done.
+- With no display tiled there are no observers and no timers. `--bench-tile` tests it with windows of its own.
+
 ## macOS tiling
 
 While macOS tiles windows on edge drags itself (`EnableTilingByEdgeDrag`), drag snapping is paused. If only its menu bar setting is on (`EnableTopTilingByEdgeDrag`), just the menu bar area is left to macOS. The settings are read from `com.apple.WindowManager` and never changed. A missing key means on, except that a missing menu bar setting follows the edge setting, as System Settings shows it. To snap anyway:

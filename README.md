@@ -50,6 +50,25 @@ The only network connection is the update check against GitHub Releases. Updates
 
 Measured on an Apple M3, before Accessibility access was granted: 0.004 % CPU over an idle minute, 10.7 MB of memory. The download is 3.1 MB. All figures are in [performance results](docs/perf-results.md), including those not measured yet.
 
+## Tile a display (experimental)
+
+Press ⌃⌥T and the windows on that display arrange themselves: one main window and the rest beside it. Press it again to stop. Other displays keep working as before.
+
+| Action | Keys |
+|---|---|
+| Tile this display, on or off | ⌃⌥T |
+| Make the window the main one | ⌃⌥↩ |
+| Move the edge of the main part | ⌃⌥← ⌃⌥→ |
+| Fill the display, and back | ⌃⌥↑ ⌃⌥↓ |
+| Float the window, or tile it again | ⌃⌥P |
+| Send it to the next display | ⌃⌥⌘→ |
+
+- Drop a window on another one to swap them.
+- A display that is taller than it is wide gets rows. One at least twice as wide as it is high gets up to three columns.
+- Dialogs, windows of a fixed size and windows that cannot get small enough float.
+- Each Space has its own arrangement. Windows cannot be sent to another Space, and a floating window does not stay on top: macOS has no public way to do either.
+- Not available with Stage Manager on.
+
 ## Left out on purpose
 
 - Custom snap areas

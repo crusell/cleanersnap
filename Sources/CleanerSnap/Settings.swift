@@ -7,6 +7,7 @@ import SnapCore
 final class Settings {
     static let shared = Settings(.standard)
 
+    private static let knowsTiling = "ShortcutsKnowTiling"
     @ObservationIgnored private let defaults: UserDefaults
     /// Called after a change that the menu, the shortcuts or drag snapping must follow.
     @ObservationIgnored var onChange: () -> Void = {}
@@ -14,6 +15,7 @@ final class Settings {
     var shortcuts: ShortcutTable {
         didSet {
             // The defaults are not saved, so there is nothing to decode at launch.
+            defaults.set(true, forKey: Self.knowsTiling)
             defaults.set(shortcuts == .defaults ? nil : try? JSONEncoder().encode(shortcuts.saved), forKey: "Shortcuts")
             onChange()
         }
@@ -22,6 +24,14 @@ final class Settings {
     var snapsByDragging: Bool {
         didSet {
             defaults.set(snapsByDragging, forKey: "SnapByDragging")
+            onChange()
+        }
+    }
+
+    /// UUIDs of the displays whose windows are tiled.
+    @ObservationIgnored var tiledDisplays: Set<String> {
+        didSet {
+            defaults.set(tiledDisplays.sorted(), forKey: "TiledDisplays")
             onChange()
         }
     }
@@ -35,9 +45,13 @@ final class Settings {
 
     init(_ defaults: UserDefaults) {
         self.defaults = defaults
-        shortcuts = defaults.data(forKey: "Shortcuts")
+        var shortcuts = defaults.data(forKey: "Shortcuts")
             .flatMap { try? JSONDecoder().decode([String: Shortcut].self, from: $0) }
             .map(ShortcutTable.init(saved:)) ?? .defaults
+        // Saved before tiling existed, so its actions are not missing because the user cleared them.
+        if shortcuts != .defaults, !defaults.bool(forKey: Self.knowsTiling) { shortcuts.addMissing([.tile, .makeMain, .float]) }
+        self.shortcuts = shortcuts
+        tiledDisplays = Set(defaults.stringArray(forKey: "TiledDisplays") ?? [])
         snapsByDragging = defaults.object(forKey: "SnapByDragging") as? Bool ?? true
         guideSeen = defaults.bool(forKey: "GuideSeen")
     }

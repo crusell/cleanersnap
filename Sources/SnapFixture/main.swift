@@ -3,6 +3,7 @@
 //   --fixed      not resizable
 //   --enhanced   sets AXEnhancedUserInterface on itself
 //   --hang       blocks the main thread once the window is up
+//   --commands   starts without a window and takes one command per line: open, close, mini, demini, hide, unhide, tab, switch
 import AppKit
 
 alarm(300)  // never outlives a crashed benchmark
@@ -20,7 +21,43 @@ if let i = arguments.firstIndex(of: "--min"), i + 1 < arguments.count {
     window.minSize = NSSize(width: size[0], height: size[1])
 }
 
-DispatchQueue.main.async {
+/// Opened by commands, newest last.
+var opened: [NSWindow] = []
+
+func run(_ command: String) {
+    switch command {
+    case "open", "tab":
+        let new = NSWindow(contentRect: NSRect(x: 200 + 30 * opened.count, y: 300, width: 500, height: 350),
+                           styleMask: window.styleMask, backing: .buffered, defer: false)
+        new.isReleasedWhenClosed = false
+        new.title = "SnapFixture"
+        new.minSize = window.minSize
+        new.tabbingMode = command == "tab" ? .preferred : .disallowed
+        if command == "tab", let last = opened.last {
+            last.tabbingMode = .preferred
+            last.addTabbedWindow(new, ordered: .above)
+        }
+        opened.append(new)
+        new.makeKeyAndOrderFront(nil)
+    case "switch":
+        let group = opened.last?.tabGroup
+        group?.selectedWindow = group?.windows.first { $0 != group?.selectedWindow }
+    case "close": opened.popLast()?.close()
+    case "mini": opened.last?.miniaturize(nil)
+    case "demini": opened.last?.deminiaturize(nil)
+    case "hide": app.hide(nil)
+    case "unhide": app.unhide(nil)
+    default: exit(0)
+    }
+}
+
+if arguments.contains("--commands") {
+    Thread.detachNewThread {
+        while let line = readLine() { DispatchQueue.main.async { run(line) } }
+        exit(0)
+    }
+} else {
+  DispatchQueue.main.async {
     window.makeKeyAndOrderFront(nil)
     app.activate()
     if arguments.contains("--enhanced") {
@@ -29,5 +66,6 @@ DispatchQueue.main.async {
     if arguments.contains("--hang") {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { while true { sleep(60) } }
     }
+  }
 }
 app.run()

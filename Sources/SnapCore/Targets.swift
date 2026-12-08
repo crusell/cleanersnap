@@ -1,7 +1,7 @@
 import CoreGraphics
 
 public enum Targets {
-    /// Where a positional action puts a window; nil for restore, centre and next display.
+    /// Where a positional action puts a window; nil for the others.
     public static func rect(for action: SnapAction, on display: Display) -> CGRect? {
         let visible = display.visible
         return switch action {
@@ -19,7 +19,7 @@ public enum Targets {
         case .leftThird: cut(visible, x: 0, 1 / 3)
         case .centreThird: cut(visible, x: 1 / 3, 2 / 3)
         case .rightThird: cut(visible, x: 2 / 3, 1)
-        case .restore, .centre, .nextDisplay: nil
+        case .restore, .centre, .nextDisplay, .tile, .makeMain, .float: nil
         }
     }
 
