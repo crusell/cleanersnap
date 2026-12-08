@@ -6,17 +6,20 @@ import SnapCore
 nonisolated enum WindowProbe {
     /// The front window at the point, if it is an ordinary window. CleanerSnap's own windows are looked through.
     static func window(at point: CGPoint) -> ScreenWindow? {
-        onScreen().first { $0.pid != getpid() && $0.frame.contains(point) }
+        list().lazy.compactMap(parse).first { $0.pid != getpid() && $0.frame.contains(point) }
     }
 
     /// The ordinary windows on the visible Spaces, front to back.
-    static func onScreen() -> [ScreenWindow] {
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [NSDictionary] ?? []
-        return list.compactMap { info in
-            guard info[kCGWindowLayer] as? Int == 0, info[kCGWindowAlpha] as? Double != 0, let frame = bounds(info),
-                  let pid = info[kCGWindowOwnerPID] as? pid_t, let id = info[kCGWindowNumber] as? CGWindowID else { return nil }
-            return ScreenWindow(id: id, pid: pid, frame: frame)
-        }
+    static func onScreen() -> [ScreenWindow] { list().compactMap(parse) }
+
+    private static func list() -> [NSDictionary] {
+        CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [NSDictionary] ?? []
+    }
+
+    private static func parse(_ info: NSDictionary) -> ScreenWindow? {
+        guard info[kCGWindowLayer] as? Int == 0, info[kCGWindowAlpha] as? Double != 0, let frame = bounds(info),
+              let pid = info[kCGWindowOwnerPID] as? pid_t, let id = info[kCGWindowNumber] as? CGWindowID else { return nil }
+        return ScreenWindow(id: id, pid: pid, frame: frame)
     }
 
     /// Every window there is, on screen or not.

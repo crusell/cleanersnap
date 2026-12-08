@@ -93,6 +93,8 @@ private extension Zone {
     /// The part of the preview that lies at the edge the pointer is at, from 0, 0 at the bottom left to 1, 1.
     var edge: CGPoint {
         switch action {
+        // On a standing display these are at the bottom edge.
+        case .leftHalf where display.isStanding, .rightHalf where display.isStanding: CGPoint(x: 0.5, y: 0)
         case .leftHalf: CGPoint(x: 0, y: 0.5)
         // Top and bottom halves are only at the right edge of a standing display.
         case .rightHalf, .topHalf, .bottomHalf: CGPoint(x: 1, y: 0.5)

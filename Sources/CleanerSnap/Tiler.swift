@@ -30,8 +30,10 @@ final class Tiler {
     var isOn: Bool { !uuids.isEmpty }
 
     /// The tiled displays that are connected.
-    var displays: Set<CGDirectDisplayID> {
-        isOn ? Set(connected().map(\.id).filter { uuids.contains(Self.uuid($0)) }) : []
+    var displays: Set<CGDirectDisplayID> { isOn ? tiled(connected()) : [] }
+
+    private func tiled(_ displays: [Display]) -> Set<CGDirectDisplayID> {
+        Set(displays.map(\.id).filter { uuids.contains(Self.uuid($0)) })
     }
 
     /// Display numbers change when a display is connected again. These do not.
@@ -86,11 +88,13 @@ final class Tiler {
         next = nil
         // Stage Manager may have been turned on since.
         guard isOn, !SystemTiling.isStageManagerOn else { return }
+        // Nothing is arranged during a drag, so this is all that is done until it ends.
+        if WindowMover.isButtonDown { return pass(after: released == nil ? 0.1 : 0.02) }
         let connected = connected()
         let kept = keptApps.isEmpty ? [:] : apps.compactMapValues { app in
             keptApps[app].flatMap { uuid in connected.first { Self.uuid($0.id) == uuid }?.id }
         }
-        let pass = TilePass(displays: connected, tiled: displays, apps: Set(apps.keys), kept: kept, released: released,
+        let pass = TilePass(displays: connected, tiled: tiled(connected), apps: Set(apps.keys), kept: kept, released: released,
                             changedSpace: .now - changedSpace < .seconds(1), closed: closed)
         released = nil
         closed = []
@@ -106,6 +110,7 @@ final class Tiler {
     }
 
     private func start() {
+        mover.startTiling(context: context)
         let workspace = NSWorkspace.shared.notificationCenter
         on(workspace, NSWorkspace.didLaunchApplicationNotification) { $0.observeApps() }
         on(workspace, NSWorkspace.didTerminateApplicationNotification) { $0.observeApps() }
@@ -135,12 +140,14 @@ final class Tiler {
         }))
     }
 
+    private var context: UInt { UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque()) }
+
     private func observeApps() {
         let regular = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() }
         let running = only.map { [$0: "only"] }
             ?? Dictionary(regular.map { ($0.processIdentifier, $0.bundleIdentifier ?? "") }, uniquingKeysWith: { $1 })
         for pid in running.keys where apps[pid] == nil {
-            mover.observe(pid, callback: changed, context: UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque())) {
+            mover.observe(pid, callback: changed, context: context) {
                 DispatchQueue.main.async { self.poke() }
             }
         }

@@ -18,6 +18,9 @@ extension SnapAction {
 
     public var isBeta: Bool { self == .tile || needsTiling }
 
+    /// Switches something on or off for a display instead of moving a window.
+    public var isSwitch: Bool { self == .tile || self == .keepApp }
+
     /// Does nothing unless a display is tiled.
     public var needsTiling: Bool { self == .makeMain || self == .float || self == .keepApp }
 

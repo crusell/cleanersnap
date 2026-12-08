@@ -211,9 +211,7 @@ enum Bench {
                 send("full")()
                 try? await Task.sleep(for: .seconds(3))
                 await check("back from full screen", tiles(2), send("full"))
-            }
-            // The last window opened has the focus and is the second tile.
-            if round == 5 {
+                // The last window opened has the focus and is the second tile.
                 // Only the app in front has a focused window for sure.
                 NSRunningApplication(processIdentifier: pid)?.activate()
                 let half = tiles(2)
@@ -346,11 +344,7 @@ enum Bench {
         }
     }
 
-    private static func bounds(pid: pid_t) -> CGRect? {
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        let window = list?.first { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 }
-        return (window?[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
-    }
+    private static func bounds(pid: pid_t) -> CGRect? { WindowProbe.onScreen().first { $0.pid == pid }?.frame }
 }
 
 /// Measures the longest time the main thread takes to answer.

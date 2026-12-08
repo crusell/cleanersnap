@@ -4,6 +4,10 @@ public enum Targets {
     /// Where a positional action puts a window; nil for the others.
     public static func rect(for action: SnapAction, on display: Display) -> CGRect? {
         let visible = display.visible, half = display.halves.dividers[0], thirds = display.thirds.dividers
+        // On a standing display the thirds go from top to bottom.
+        func third(_ from: CGFloat, _ to: CGFloat) -> CGRect {
+            display.isStanding ? cut(visible, x: 0, 1, y: from, to) : cut(visible, x: from, to)
+        }
         return switch action {
         case .leftHalf: cut(visible, x: 0, half)
         case .rightHalf: cut(visible, x: half, 1)
@@ -14,13 +18,9 @@ public enum Targets {
         case .topRight: cut(visible, x: 1 / 2, 1, y: 0, 1 / 2)
         case .bottomLeft: cut(visible, x: 0, 1 / 2, y: 1 / 2, 1)
         case .bottomRight: cut(visible, x: 1 / 2, 1, y: 1 / 2, 1)
-        // On a standing display the thirds go from top to bottom.
-        case .leftThird where display.isStanding: cut(visible, x: 0, 1, y: 0, thirds[0])
-        case .centreThird where display.isStanding: cut(visible, x: 0, 1, y: thirds[0], thirds[1])
-        case .rightThird where display.isStanding: cut(visible, x: 0, 1, y: thirds[1], 1)
-        case .leftThird: cut(visible, x: 0, thirds[0])
-        case .centreThird: cut(visible, x: thirds[0], thirds[1])
-        case .rightThird: cut(visible, x: thirds[1], 1)
+        case .leftThird: third(0, thirds[0])
+        case .centreThird: third(thirds[0], thirds[1])
+        case .rightThird: third(thirds[1], 1)
         case .restore, .centre, .nextDisplay, .tile, .makeMain, .float, .keepApp: nil
         }
     }

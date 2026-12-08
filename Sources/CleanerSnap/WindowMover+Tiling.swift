@@ -96,30 +96,41 @@ extension WindowMover {
         CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
     }
 
-    /// `context` is handed to `callback`, which runs on the main thread.
+    /// `context` is handed to the observers' callback, which runs on the main thread.
+    nonisolated func startTiling(context: UInt) {
+        onQueue { $0.tiles.context = context }
+    }
+
     nonisolated func observe(_ pid: pid_t, callback: @escaping AXObserverCallback, context: UInt, tries: Int = 5, done: @escaping @Sendable () -> Void) {
-        onQueue { mover in
-            if tries == 5 { mover.tiles.context = context }
-            // Tiling may have been turned off between two tries.
-            guard mover.tiles.context != 0, mover.tiles.observers[pid] == nil else { return }
-            var observer: AXObserver?
-            guard AXObserverCreate(pid, callback, &observer) == .success, let observer else { return }
+        observing.async {
+            var created: AXObserver?
+            guard AXObserverCreate(pid, callback, &created) == .success, let created else { return }
+            nonisolated(unsafe) let observer = created
             let app = AXUIElementCreateApplication(pid)
             for name in [kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification,
                          kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
                          kAXApplicationHiddenNotification, kAXApplicationShownNotification] {
-                // An app that has just started may not answer yet.
                 if AXObserverAddNotification(observer, app, name as CFString, UnsafeMutableRawPointer(bitPattern: context)) == .cannotComplete {
                     guard tries > 1 else { return }
-                    return mover.queue.asyncAfter(deadline: .now() + 1) {
-                        mover.observe(pid, callback: callback, context: context, tries: tries - 1, done: done)
+                    return self.observing.asyncAfter(deadline: .now() + 1) {
+                        self.observe(pid, callback: callback, context: context, tries: tries - 1, done: done)
                     }
                 }
             }
-            CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
-            mover.tiles.observers[pid] = observer
-            done()
+            self.onQueue { mover in
+                // Tiling may have been turned off since.
+                guard mover.tiles.context != 0, mover.tiles.observers[pid] == nil else { return }
+                CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+                mover.tiles.observers[pid] = observer
+                for tile in mover.tiles.known.values where tile.pid == pid { mover.observeClosing(tile) }
+                done()
+            }
         }
+    }
+
+    private func observeClosing(_ tile: Tiles.Tile) {
+        guard let observer = tiles.observers[tile.pid] else { return }
+        AXObserverAddNotification(observer, tile.window, kAXUIElementDestroyedNotification as CFString, UnsafeMutableRawPointer(bitPattern: tiles.context))
     }
 
     // MARK: A pass
@@ -128,7 +139,7 @@ extension WindowMover {
         let stopped = tiles.tiled.subtracting(pass.tiled)
         tiles.tiled = pass.tiled
         for window in tiles.shown {
-            guard let i = pass.displays.index(holding: window.frame), stopped.contains(pass.displays[i].id) else { continue }
+            guard let display = pass.displays.holding(window.frame), stopped.contains(display.id) else { continue }
             letGo(window.id)
         }
         // On a locked screen apps do not tell where their windows are.
@@ -149,7 +160,7 @@ extension WindowMover {
             retry(0.05)
         }
         func home(_ window: ScreenWindow) -> CGDirectDisplayID? {
-            pass.displays.index(holding: window.frame).map { pass.displays[$0].id }.flatMap { pass.tiled.contains($0) ? $0 : nil }
+            pass.displays.holding(window.frame).map(\.id).flatMap { pass.tiled.contains($0) ? $0 : nil }
         }
         for window in list where tiles.known[window.id] == nil && tiles.tries[window.id, default: 0] < Tiles.giveUp && home(window) != nil {
             retry(recognise(window, in: list))
@@ -181,29 +192,32 @@ extension WindowMover {
     private func sendNew(_ list: [ScreenWindow], _ pass: TilePass) -> Set<CGWindowID> {
         // Windows that are minimised or on other Spaces are not new when they appear.
         let old = tiles.old ?? WindowProbe.all()
-        var sent: Set<CGWindowID> = []
+        // One that could not be moved yet is still new in the next pass.
+        var sent: Set<CGWindowID> = [], waiting: Set<CGWindowID> = []
         for window in list where !old.contains(window.id) {
             guard let id = pass.kept[window.pid], let to = pass.displays.first(where: { $0.id == id }),
-                  let i = pass.displays.index(holding: window.frame), pass.displays[i].id != id,
+                  let from = pass.displays.holding(window.frame), from.id != id,
                   pass.released == nil,  // a tab just dragged out of its window belongs where it was dropped
                   // A new tab stays with its window.
-                  !tiles.before.contains(where: { $0.pid == window.pid && $0.frame.isClose(to: window.frame) && !list.map(\.id).contains($0.id) }),
-                  tiles.sends[window.id, default: 0] < Tiles.giveUp else { continue }
-            tiles.sends[window.id, default: 0] += 1
+                  !tiles.before.contains(where: { $0.pid == window.pid && $0.frame.isClose(to: window.frame) && !list.map(\.id).contains($0.id) })
+            else { continue }
+            let tries = tiles.sends[window.id, default: 0] + 1
+            tiles.sends[window.id] = tries
             let isDone = answering(window.pid) {
                 let found = try matches(window, in: list)
                 // Dialogs stay where they are.
                 guard let element = try found.first(where: isMovable) else { return !found.isEmpty }
-                let target = Placement.nextDisplay(frame: window.frame, from: pass.displays[i], to: to)
+                let target = Placement.nextDisplay(frame: window.frame, from: from, to: to)
                 _ = try put(Move(window: element, pid: window.pid, target: target, display: to,
                                  resizes: isSettable(element, kAXSizeAttribute), snapsFrom: nil))
                 sent.insert(window.id)
                 return true
             }
-            if isDone != true { sent.insert(window.id) } else { tiles.sends[window.id] = Tiles.giveUp }
+            if isDone != true {
+                sent.insert(window.id)
+                if tries < Tiles.giveUp { waiting.insert(window.id) }
+            }
         }
-        // One that could not be moved yet is still new in the next pass.
-        let waiting = sent.filter { tiles.sends[$0, default: 0] < Tiles.giveUp }
         tiles.old = old.union(list.map(\.id)).subtracting(waiting)
         tiles.sends = tiles.sends.filter { waiting.contains($0.key) }
         tiles.before = list
@@ -238,7 +252,7 @@ extension WindowMover {
             let candidates = try matches(window, in: list)
             guard let element = try candidates.first(where: isTileable) else {
                 // Dialogs and fixed sizes stay free. A full-screen window may come back later.
-                if try candidates.contains(where: { try value($0, "AXFullScreen") == true }) {
+                if try candidates.contains(where: isFullScreen) {
                     tiles.tries[window.id] = nil
                 } else if !candidates.isEmpty {
                     tiles.tries[window.id] = Tiles.giveUp
@@ -246,11 +260,9 @@ extension WindowMover {
                 return candidates.isEmpty && tries < Tiles.giveUp ? 0.1 : nil
             }
             tiles.tries[window.id] = nil
-            tiles.known[window.id] = Tiles.Tile(window: element, pid: window.pid,
-                                                earlier: table.earlier(for: element, at: window.frame) ?? window.frame)
-            if let observer = tiles.observers[window.pid] {
-                AXObserverAddNotification(observer, element, kAXUIElementDestroyedNotification as CFString, UnsafeMutableRawPointer(bitPattern: tiles.context))
-            }
+            let tile = Tiles.Tile(window: element, pid: window.pid, earlier: table.earlier(for: element, at: window.frame) ?? window.frame)
+            tiles.known[window.id] = tile
+            observeClosing(tile)
             return nil
         } ?? (tries < Tiles.giveUp ? 2.1 : nil)
     }
@@ -321,7 +333,7 @@ extension WindowMover {
             guard window.frame.maxY >= display.frame.maxY - 1, window.frame.minY <= display.visible.minY + 1,
                   tile?.took.isClose(to: window.frame) != true else { return false }
             return answering(window.pid) {
-                try (tile.map { [$0.window] } ?? matches(window, in: windows)).contains { try value($0, "AXFullScreen") == true }
+                try (tile.map { [$0.window] } ?? matches(window, in: windows)).contains(where: isFullScreen)
             } ?? false
         }
     }
@@ -336,7 +348,7 @@ extension WindowMover {
                 guard now - asked > .milliseconds(350) else { return 0.4 }
                 tile.asked = nil
                 let isTooLarge = window.frame.width > target.width + 20 || window.frame.height > target.height + 20
-                if isTooLarge, answering(tile.pid, { try value(tile.window, "AXFullScreen") == true }) != false { return nil }
+                if isTooLarge, answering(tile.pid, { try isFullScreen(tile.window) }) != false { return nil }
                 if tile.learn(window.frame.size, askedFor: target.size) { return 0 }
                 if isTooLarge || target.insetBy(dx: -20, dy: -20).contains(window.frame) {
                     tile.took = window.frame
@@ -360,7 +372,7 @@ extension WindowMover {
                     return tile.misses < 25 ? 0.02 : nil
                 }
             }
-            if try value(tile.window, "AXFullScreen") == true { return nil }
+            if try isFullScreen(tile.window) { return nil }
             if tile.target == target {
                 tile.corrections = tile.corrections.filter { now - $0 < .seconds(2) } + [now]
                 if tile.corrections.count > 3 {
@@ -396,12 +408,6 @@ extension WindowMover {
         }?.id
     }
 
-    /// Takes a window out of the tiling, back to the size it had.
-    private func free(_ tile: Tiles.Tile, on display: Display) -> Move {
-        Move(window: tile.window, pid: tile.pid, target: Placement.nextDisplay(frame: tile.earlier, from: display, to: display),
-             display: display, resizes: true, snapsFrom: nil)
-    }
-
     // MARK: Actions
 
     /// What an action does to a window on a tiled display. nil if it does what it does elsewhere.
@@ -420,7 +426,9 @@ extension WindowMover {
             tile.least = .zero
             if tile.isFloating {
                 order.restore(id)
-                _ = try put(free(tile, on: display))
+                // Back to the size it had.
+                let target = Placement.nextDisplay(frame: tile.earlier, from: display, to: display)
+                _ = try put(Move(window: tile.window, pid: tile.pid, target: target, display: display, resizes: true, snapsFrom: nil))
             } else {
                 tile.earlier = frame
             }

@@ -22,6 +22,9 @@ public struct Display: Equatable, Sendable {
 }
 
 extension [Display] {
+    /// As `index(holding:)`.
+    public func holding(_ rect: CGRect) -> Display? { index(holding: rect).map { self[$0] } }
+
     /// The display with the largest part of `rect`, or the nearest one if it is on none.
     public func index(holding rect: CGRect) -> Int? {
         func area(_ i: Int) -> CGFloat {

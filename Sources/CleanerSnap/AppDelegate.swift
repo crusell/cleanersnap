@@ -109,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             return NSSound.beep()
         }
         let displays = Displays.current()
-        if action == .tile || action == .keepApp {
+        if action.isSwitch {
             return mover.findDisplay(pid: pid, displays: displays) { display in
                 DispatchQueue.main.async { self.toggle(action, on: display ?? self.displayAtPointer()) }
             }
@@ -123,9 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private func displayAtPointer() -> Display? {
-        let displays = Displays.current()
-        let point = Displays.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero))
-        return displays.index(holding: point).map { displays[$0] }
+        Displays.current().holding(Displays.flip(CGRect(origin: NSEvent.mouseLocation, size: .zero)))
     }
 
     /// For Tile this display and Keep app on this display.
@@ -209,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard item.action == #selector(performItem) else { return true }
         guard let action = item.representedObject as? SnapAction else { return false }
-        if action == .tile || action == .keepApp {
+        if action.isSwitch {
             // The menu bar belongs to the display the pointer is on.
             item.state = displayAtPointer().map { isOn(action, on: $0) } == true ? .on : .off
             if SystemTiling.isStageManagerOn { return false }
@@ -219,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc private func performItem(_ item: NSMenuItem) {
         guard let action = item.representedObject as? SnapAction else { return }
-        if action == .tile || action == .keepApp { toggle(action, on: displayAtPointer()) } else { perform(action) }
+        if action.isSwitch { toggle(action, on: displayAtPointer()) } else { perform(action) }
     }
 
     @objc private func toggleDragging() {

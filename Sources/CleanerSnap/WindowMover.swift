@@ -47,6 +47,8 @@ actor WindowMover {
     private var unsettled: [Int: Move] = [:]
     private var count = 0
     var tiles = Tiles()
+    /// An app that has just started may not answer, and shortcuts must not wait for it.
+    let observing = DispatchQueue(label: "observing", qos: .utility)
 
     init() {
         // On the system-wide element this is the timeout for every element in the process.
@@ -60,12 +62,10 @@ actor WindowMover {
     /// Acts on the app's focused window. `done` is called on the mover's queue.
     nonisolated func perform(_ action: SnapAction, pid: pid_t, displays: [Display], done: @escaping @Sendable (Outcome) -> Void) {
         let asked = ContinuousClock.now
-        queue.async {
-            self.assumeIsolated { mover in
-                guard .now - asked < .seconds(1) else { return done(.stale) }
-                let moved = mover.answering(pid) { try mover.move(action, pid: pid, displays: displays) }
-                done(moved == true ? .moved : .cannotMove)
-            }
+        onQueue { mover in
+            guard .now - asked < .seconds(1) else { return done(.stale) }
+            let moved = mover.answering(pid) { try mover.move(action, pid: pid, displays: displays) }
+            done(moved == true ? .moved : .cannotMove)
         }
     }
 
@@ -76,7 +76,7 @@ actor WindowMover {
                 let window: AXUIElement? = try mover.value(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute)
                 return try window.flatMap { try mover.frame(of: $0) }
             }
-            done((frame ?? nil).flatMap { displays.index(holding: $0) }.map { displays[$0] })
+            done((frame ?? nil).flatMap { displays.holding($0) })
         }
     }
 
@@ -110,12 +110,10 @@ actor WindowMover {
 
     /// The app has quit.
     nonisolated func forget(pid: pid_t) {
-        queue.async {
-            self.assumeIsolated { mover in
-                mover.table.removeAll(pid: pid)
-                mover.skipped[pid] = nil
-                mover.stopObserving(pid)
-            }
+        onQueue { mover in
+            mover.table.removeAll(pid: pid)
+            mover.skipped[pid] = nil
+            mover.stopObserving(pid)
         }
     }
 
@@ -152,9 +150,11 @@ actor WindowMover {
     }
 
     func isMovable(_ window: AXUIElement) throws -> Bool {
-        try value(window, kAXSubroleAttribute) == kAXStandardWindowSubrole && value(window, "AXFullScreen") != true
+        try value(window, kAXSubroleAttribute) == kAXStandardWindowSubrole && !isFullScreen(window)
             && isSettable(window, kAXPositionAttribute)
     }
+
+    func isFullScreen(_ window: AXUIElement) throws -> Bool { try value(window, "AXFullScreen") == true }
 
     /// False if the app was too busy to finish the move now.
     @discardableResult
