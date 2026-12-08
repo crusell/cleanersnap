@@ -24,6 +24,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let host = NSHostingView(rootView: SettingsView(updater: updater))
         w.contentView = host
         w.setContentSize(host.fittingSize)
+        // Otherwise the first number is selected, and typing would change it.
+        w.initialFirstResponder = host
         return w
     }
 
@@ -66,6 +68,7 @@ private struct SettingsView: View {
                 LaunchAtLoginToggle()
                 Toggle("Snap by dragging", isOn: $settings.snapsByDragging)
             }
+            SizesSection()
             Section {
                 ForEach(SnapAction.groups.flatMap(\.actions), id: \.self) { action in
                     LabeledContent {

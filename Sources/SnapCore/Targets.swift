@@ -3,24 +3,24 @@ import CoreGraphics
 public enum Targets {
     /// Where a positional action puts a window; nil for the others.
     public static func rect(for action: SnapAction, on display: Display) -> CGRect? {
-        let visible = display.visible
+        let visible = display.visible, half = display.halves.dividers[0], thirds = display.thirds.dividers
         return switch action {
-        case .leftHalf: cut(visible, x: 0, 1 / 2)
-        case .rightHalf: cut(visible, x: 1 / 2, 1)
-        case .topHalf: cut(visible, x: 0, 1, y: 0, 1 / 2)
-        case .bottomHalf: cut(visible, x: 0, 1, y: 1 / 2, 1)
+        case .leftHalf: cut(visible, x: 0, half)
+        case .rightHalf: cut(visible, x: half, 1)
+        case .topHalf: cut(visible, x: 0, 1, y: 0, half)
+        case .bottomHalf: cut(visible, x: 0, 1, y: half, 1)
         case .maximise: cut(visible, x: 0, 1)
         case .topLeft: cut(visible, x: 0, 1 / 2, y: 0, 1 / 2)
         case .topRight: cut(visible, x: 1 / 2, 1, y: 0, 1 / 2)
         case .bottomLeft: cut(visible, x: 0, 1 / 2, y: 1 / 2, 1)
         case .bottomRight: cut(visible, x: 1 / 2, 1, y: 1 / 2, 1)
         // On a standing display the thirds go from top to bottom.
-        case .leftThird where display.isStanding: cut(visible, x: 0, 1, y: 0, 1 / 3)
-        case .centreThird where display.isStanding: cut(visible, x: 0, 1, y: 1 / 3, 2 / 3)
-        case .rightThird where display.isStanding: cut(visible, x: 0, 1, y: 2 / 3, 1)
-        case .leftThird: cut(visible, x: 0, 1 / 3)
-        case .centreThird: cut(visible, x: 1 / 3, 2 / 3)
-        case .rightThird: cut(visible, x: 2 / 3, 1)
+        case .leftThird where display.isStanding: cut(visible, x: 0, 1, y: 0, thirds[0])
+        case .centreThird where display.isStanding: cut(visible, x: 0, 1, y: thirds[0], thirds[1])
+        case .rightThird where display.isStanding: cut(visible, x: 0, 1, y: thirds[1], 1)
+        case .leftThird: cut(visible, x: 0, thirds[0])
+        case .centreThird: cut(visible, x: thirds[0], thirds[1])
+        case .rightThird: cut(visible, x: thirds[1], 1)
         case .restore, .centre, .nextDisplay, .tile, .makeMain, .float, .keepApp: nil
         }
     }
@@ -28,13 +28,15 @@ public enum Targets {
     /// As `rect(for:on:)`, but repeating a half goes half, two thirds, one third, half.
     /// `current` is `RestoreTable.target(for:at:)` if there is one, otherwise the window's frame.
     public static func cycle(current: CGRect, action: SnapAction, display: Display) -> CGRect? {
-        let visible = display.visible
+        let visible = display.visible, half = display.halves.dividers[0]
+        // A step of nearly the same size as the half would look as if nothing happened.
+        func edges(_ others: CGFloat...) -> [CGFloat] { [half] + others.filter { abs($0 - half) >= 0.05 } }
         let steps: [CGRect]
         switch action {
-        case .leftHalf: steps = [cut(visible, x: 0, 1 / 2), cut(visible, x: 0, 2 / 3), cut(visible, x: 0, 1 / 3)]
-        case .rightHalf: steps = [cut(visible, x: 1 / 2, 1), cut(visible, x: 1 / 3, 1), cut(visible, x: 2 / 3, 1)]
-        case .topHalf: steps = [1 / 2, 2 / 3, 1 / 3].map { cut(visible, x: 0, 1, y: 0, $0) }
-        case .bottomHalf: steps = [1 / 2, 1 / 3, 2 / 3].map { cut(visible, x: 0, 1, y: $0, 1) }
+        case .leftHalf: steps = edges(2 / 3, 1 / 3).map { cut(visible, x: 0, $0) }
+        case .rightHalf: steps = edges(1 / 3, 2 / 3).map { cut(visible, x: $0, 1) }
+        case .topHalf: steps = edges(2 / 3, 1 / 3).map { cut(visible, x: 0, 1, y: 0, $0) }
+        case .bottomHalf: steps = edges(1 / 3, 2 / 3).map { cut(visible, x: 0, 1, y: $0, 1) }
         default: return rect(for: action, on: display)
         }
         guard let i = steps.firstIndex(where: { current.isClose(to: $0) }) else { return steps[0] }

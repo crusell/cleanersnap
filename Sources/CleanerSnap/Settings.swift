@@ -29,6 +29,15 @@ final class Settings {
         }
     }
 
+    /// Read with the displays for every snap, so nothing has to follow a change.
+    var halves: Split {
+        didSet { defaults.set(halves == .halves ? nil : halves.parts, forKey: "HalfSizes") }
+    }
+
+    var thirds: Split {
+        didSet { defaults.set(thirds == .thirds ? nil : thirds.parts, forKey: "ThirdSizes") }
+    }
+
     /// UUIDs of the displays whose windows are tiled.
     @ObservationIgnored var tiledDisplays: Set<String> {
         didSet {
@@ -65,6 +74,8 @@ final class Settings {
             if version < 3 { shortcuts.addMissing([.topHalf, .bottomHalf]) }
         }
         self.shortcuts = shortcuts
+        halves = (defaults.array(forKey: "HalfSizes") as? [Int]).flatMap { Split($0, count: 2) } ?? .halves
+        thirds = (defaults.array(forKey: "ThirdSizes") as? [Int]).flatMap { Split($0, count: 3) } ?? .thirds
         keptApps = defaults.dictionary(forKey: "KeptApps") as? [String: String] ?? [:]
         tiledDisplays = Set(defaults.stringArray(forKey: "TiledDisplays") ?? [])
         snapsByDragging = defaults.object(forKey: "SnapByDragging") as? Bool ?? true

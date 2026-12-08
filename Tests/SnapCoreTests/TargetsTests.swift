@@ -76,6 +76,30 @@ import Testing
         #expect(Targets.rect(for: action, on: .standing) == expected)
     }
 
+    @Test(arguments: Display.all + [.standing, .standingLeft], [
+        [SnapAction.leftHalf, .rightHalf], [.topHalf, .bottomHalf], [.leftThird, .centreThird, .rightThird],
+    ])
+    func chosenSizesFillTheVisibleFrame(display: Display, group: [SnapAction]) throws {
+        for size in 10...80 {
+            var display = display
+            display.halves.set(0, to: size)
+            display.thirds.set(0, to: size)
+            let rects = try group.map { try #require(Targets.cycle(current: .zero, action: $0, display: display)) }
+            #expect(rects.reduce(0) { $0 + $1.width * $1.height } == display.visible.width * display.visible.height)
+            #expect(rects[0].intersection(rects[1]).isEmpty)
+        }
+    }
+
+    @Test func chosenSizes() {
+        var display = Display.main
+        display.thirds.set(1, to: 50)
+        display.halves.set(0, to: 65)
+        #expect(Targets.rect(for: .centreThird, on: display) == rect(378, 33, 756, 879))
+        // Two thirds would look the same, so one third is next.
+        #expect(Targets.cycle(current: rect(0, 33, 983, 879), action: .leftHalf, display: display)?.width == 504)
+        #expect(Targets.cycle(current: rect(0, 33, 504, 879), action: .leftHalf, display: display)?.width == 983)
+    }
+
     @Test func cycleToleratesTwoPoints() {
         #expect(Targets.cycle(current: rect(0, 33, 758, 877), action: .leftHalf, display: .main)?.width == 1008)
         #expect(Targets.cycle(current: rect(0, 33, 759, 879), action: .leftHalf, display: .main)?.width == 756)

@@ -74,6 +74,18 @@ import Testing
         }
     }
 
+    @Test func sizesAreSavedAndDamagedOnesIgnored() {
+        withDefaults { defaults in
+            let settings = Settings(defaults)
+            settings.halves.set(0, to: 60)
+            settings.thirds.set(1, to: 50)
+            #expect(Settings(defaults).halves.parts == [60, 40] && Settings(defaults).thirds.parts == [25, 50, 25])
+            defaults.set([60, 60], forKey: "HalfSizes")
+            defaults.set([50, 50], forKey: "ThirdSizes")
+            #expect(Settings(defaults).halves == .halves && Settings(defaults).thirds == .thirds)
+        }
+    }
+
     @Test func restoreDefaults() {
         withDefaults { defaults in
             let settings = Settings(defaults)

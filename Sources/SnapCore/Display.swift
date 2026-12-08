@@ -6,14 +6,18 @@ public struct Display: Equatable, Sendable {
     public var frame: CGRect
     /// The frame without the menu bar and the Dock.
     public var visible: CGRect
+    /// The sizes the user has chosen.
+    public var halves: Split, thirds: Split
 
     /// Taller than it is wide. The whole frame counts, so the Dock cannot change the answer.
     public var isStanding: Bool { frame.height > frame.width }
 
-    public init(id: CGDirectDisplayID, frame: CGRect, visible: CGRect) {
+    public init(id: CGDirectDisplayID, frame: CGRect, visible: CGRect, halves: Split = .halves, thirds: Split = .thirds) {
         self.id = id
         self.frame = frame
         self.visible = visible
+        self.halves = halves
+        self.thirds = thirds
     }
 }
 

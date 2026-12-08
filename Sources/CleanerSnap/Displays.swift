@@ -4,10 +4,11 @@ import SnapCore
 enum Displays {
     /// Read afresh for every use, so Dock, menu bar and display changes need no tracking.
     static func current() -> [Display] {
-        let screens = NSScreen.screens
+        let screens = NSScreen.screens, settings = Settings.shared
         return screens.map { screen in
             let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
-            return Display(id: id ?? kCGNullDirectDisplay, frame: flip(screen.frame), visible: flip(screen.visibleFrame))
+            return Display(id: id ?? kCGNullDirectDisplay, frame: flip(screen.frame), visible: flip(screen.visibleFrame),
+                           halves: settings.halves, thirds: settings.thirds)
         }
     }
 
