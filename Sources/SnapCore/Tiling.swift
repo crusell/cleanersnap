@@ -5,34 +5,29 @@ public enum Tiling {
     public static let ratios: ClosedRange<CGFloat> = 0.25...0.75
 
     /// Where `count` windows go on a display, the main one first. They fill the visible frame without gaps.
-    /// Standing: rows. Wide: the main window beside rows. At least twice as wide as high: up to three columns.
+    /// The first ones get a full lane each: a column, or a row on a standing display. The main one keeps its lane;
+    /// more windows share the others in turn, so a new window never sends another one to a different lane.
     public static func frames(count: Int, on display: Display, ratio: CGFloat? = nil) -> [CGRect] {
         let v = display.visible
         guard count > 1 else { return count == 1 ? [cut(v, 0...1, 0...1)] : [] }
+        let others = lanes(count: count, on: display) - 1
         let main = ratio ?? share(count: count, on: display)
-        if display.isStanding {
-            return [cut(v, 0...1, 0...main)] + parts(count - 1, from: main).map { cut(v, 0...1, $0) }
+        let lanes = parts(others, from: main)
+        func rect(_ lane: ClosedRange<CGFloat>, _ part: ClosedRange<CGFloat>) -> CGRect {
+            display.isStanding ? cut(v, part, lane) : cut(v, lane, part)
         }
-        let columns = columns(count: count, on: display)
-        var result = [cut(v, 0...main, 0...1)]
-        var left = count - 1
-        for (i, column) in parts(columns, from: main).enumerated() {
-            // The last column takes the odd window.
-            let rows = left / (columns - i)
-            left -= rows
-            result += parts(rows, from: 0).map { cut(v, column, $0) }
+        return [rect(0...main, 0...1)] + (0..<count - 1).map { i in
+            let lane = i % others
+            return rect(lanes[lane], parts((count - 2 - lane) / others + 1, from: 0)[i / others])
         }
-        return result
     }
 
     /// The main window's part of the display if the user has not changed it.
-    static func share(count: Int, on display: Display) -> CGFloat {
-        display.isStanding ? max(1 / CGFloat(count), 1 / 3) : 1 / CGFloat(columns(count: count, on: display) + 1)
-    }
+    static func share(count: Int, on display: Display) -> CGFloat { 1 / CGFloat(lanes(count: count, on: display)) }
 
-    /// Columns beside the main window.
-    private static func columns(count: Int, on display: Display) -> Int {
-        display.frame.width >= 2 * display.frame.height ? min(count - 1, 2) : 1
+    /// Three columns need a large display. Rows can be lower than columns are narrow.
+    private static func lanes(count: Int, on display: Display) -> Int {
+        min(count, display.isStanding || display.frame.width >= 2200 ? 3 : 2)
     }
 
     /// `start` to 1 in equal parts.

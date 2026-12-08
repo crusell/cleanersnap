@@ -66,7 +66,8 @@ Press ⌃⌥T and the windows on that display arrange themselves: one main windo
 | Send it to the next display | ⌃⌥⌘→ |
 
 - Drop a window on another one to swap them.
-- A display that is taller than it is wide gets rows. One at least twice as wide as it is high gets up to three columns.
+- The first windows get a column each: two, or three on a display at least 2200 points wide. The main window keeps its column, and more windows share the others.
+- A display that is taller than it is wide works the same way with three rows.
 - Dialogs, windows of a fixed size and windows that cannot get small enough float.
 - Each Space has its own arrangement. Windows cannot be sent to another Space, and a floating window does not stay on top: macOS has no public way to do either.
 - Not available with Stage Manager on.

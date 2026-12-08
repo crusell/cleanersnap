@@ -27,16 +27,28 @@ private extension Display {
         #expect(Tiling.frames(count: 2, on: .main, ratio: 0.75)[0].width == 1134)
     }
 
-    @Test func standingIsRows() {
-        #expect(Tiling.frames(count: 4, on: .standing).allSatisfy { $0.width == 1080 })
-        #expect(Tiling.frames(count: 2, on: .standing)[0].height == 948)
-    }
-
-    @Test func ultrawideIsUpToThreeColumns() {
+    @Test func largeDisplaysGetThreeColumnsFirst() {
         #expect(Tiling.frames(count: 2, on: .ultrawide).map(\.width) == [2560, 2560])
         #expect(Tiling.frames(count: 3, on: .ultrawide).map(\.minX) == [0, 1707, 3413])
-        // One window in the middle column, two in the last.
-        #expect(Tiling.frames(count: 4, on: .ultrawide).map(\.minX) == [0, 1707, 3413, 3413])
+        #expect(Tiling.frames(count: 3, on: .right).allSatisfy { $0.height == 1415 })
+        // Then the second and third column fill up in turn.
+        let six = Tiling.frames(count: 6, on: .ultrawide)
+        #expect(six.map(\.minX) == [0, 1707, 3413, 1707, 3413, 1707])
+        #expect(zip(six, [1415, 472, 707, 472, 707, 472]).allSatisfy { abs($0.height - $1) <= 1 })
+    }
+
+    @Test func standingIsTheSameOnItsSide() {
+        #expect(Tiling.frames(count: 2, on: .standing)[0].height == 948)
+        #expect(Tiling.frames(count: 3, on: .standing).allSatisfy { $0.width == 1080 })
+        let five = Tiling.frames(count: 5, on: .standing)
+        #expect(five.map(\.minY) == [-375, 257, 888, 257, 888])
+        #expect(five.map(\.width) == [1080, 540, 540, 540, 540])
+    }
+
+    @Test(arguments: [Display.main, .ultrawide, .standing], 4...8)
+    func aNewWindowSendsNoneToAnotherLane(display: Display, count: Int) {
+        let before = Tiling.frames(count: count - 1, on: display), after = Tiling.frames(count: count, on: display)
+        for (a, b) in zip(before, after) { #expect(display.isStanding ? a.minY == b.minY : a.minX == b.minX) }
     }
 }
 
