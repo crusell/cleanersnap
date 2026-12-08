@@ -233,6 +233,13 @@ enum Bench {
             await check("\(round) last but one", tiles(1), send("close"))
             await check("\(round) last", [], send("close"))
         }
+        // Windows that need more than their share, with and without enough room for all.
+        let big = CGSize(width: 938, height: 684)
+        func tiles(least: [CGSize]) -> [CGRect] { Tiling.frames(count: least.count, on: display, least: least) }
+        await check("one before big", tiles(1), send("open"))
+        await check("big", tiles(least: [.zero, big]), send("big"))
+        await check("two big", tiles(least: [.zero, big, big]), send("big"))
+        for (left, name) in [(tiles(least: [.zero, big]), "one big left"), (tiles(1), "none left"), ([], "no window")] { await check(name, left, send("close")) }
         // Two halves of the screen as two displays, the right one tiled and the app kept on it.
         tiler.set([])
         let v = display.visible

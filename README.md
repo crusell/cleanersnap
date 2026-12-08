@@ -70,7 +70,8 @@ Press ⌃⌥T and the windows on that display arrange themselves: one main windo
 - New windows of an app you keep on a display open there. You can still move them. This works while any display is tiled.
 - The first windows get a column each: two, or three on a display at least 2200 points wide. The main window keeps its column, and more windows share the others.
 - A display that is taller than it is wide works the same way with three rows.
-- Dialogs, windows of a fixed size and windows that cannot get small enough float.
+- A window that cannot get as small as its share gets more room. If there is not enough for all, windows overlap.
+- Dialogs and windows of a fixed size float.
 - Each Space has its own arrangement. Windows cannot be sent to another Space, and a floating window does not stay on top: macOS has no public way to do either.
 - Not available with Stage Manager on.
 

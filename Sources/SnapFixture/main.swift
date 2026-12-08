@@ -3,7 +3,7 @@
 //   --fixed      not resizable
 //   --enhanced   sets AXEnhancedUserInterface on itself
 //   --hang       blocks the main thread once the window is up
-//   --commands   starts without a window and takes one command per line: open, close, mini, demini, hide, unhide, tab, switch
+//   --commands   starts without a window and takes one command per line: open, big, close, mini, demini, hide, unhide, tab, switch
 import AppKit
 
 alarm(300)  // never outlives a crashed benchmark
@@ -26,12 +26,12 @@ var opened: [NSWindow] = []
 
 func run(_ command: String) {
     switch command {
-    case "open", "tab":
+    case "open", "tab", "big":
         let new = NSWindow(contentRect: NSRect(x: 200 + 30 * opened.count, y: 300, width: 500, height: 350),
                            styleMask: window.styleMask, backing: .buffered, defer: false)
         new.isReleasedWhenClosed = false
         new.title = "SnapFixture"
-        new.minSize = window.minSize
+        new.minSize = command == "big" ? NSSize(width: 938, height: 684) : window.minSize  // as Outlook
         new.tabbingMode = command == "tab" ? .preferred : .disallowed
         if command == "tab", let last = opened.last {
             last.tabbingMode = .preferred

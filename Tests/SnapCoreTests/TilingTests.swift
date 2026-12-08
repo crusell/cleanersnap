@@ -37,6 +37,29 @@ private extension Display {
         #expect(zip(six, [1415, 472, 707, 472, 707, 472]).allSatisfy { abs($0.height - $1) <= 1 })
     }
 
+    @Test func aWindowThatNeedsMoreGetsItFromItsNeighbours() {
+        let big = CGSize(width: 938, height: 684)
+        // As main, and beside it.
+        #expect(Tiling.frames(count: 2, on: .main, least: [big, .zero]).map(\.width) == [938, 574])
+        #expect(Tiling.frames(count: 2, on: .main, least: [.zero, big]).map(\.minX) == [0, 574])
+        // In the second column, above another window.
+        let three = Tiling.frames(count: 3, on: .main, least: [.zero, CGSize(width: 0, height: 600), .zero])
+        #expect(three.map(\.height) == [879, 600, 279])
+        #expect(three[2].minY == three[1].maxY)
+    }
+
+    @Test(arguments: Display.all + [.standing, .ultrawide], 2...7)
+    func withoutEnoughRoomWindowsOverlapInside(display: Display, count: Int) {
+        let least = CGSize(width: 938, height: 684)
+        let frames = Tiling.frames(count: count, on: display, least: Array(repeating: least, count: count))
+        #expect(frames.allSatisfy { display.visible.contains($0) && $0.width >= least.width - 1 && $0.height >= least.height - 1 })
+        #expect(Set(frames.map { "\($0.origin)" }).count == count)
+    }
+
+    @Test func aWindowLargerThanTheDisplayGetsAllOfIt() {
+        #expect(Tiling.frames(count: 1, on: .main, least: [CGSize(width: 9000, height: 9000)]) == [Display.main.visible])
+    }
+
     @Test func standingIsTheSameOnItsSide() {
         #expect(Tiling.frames(count: 2, on: .standing)[0].height == 948)
         #expect(Tiling.frames(count: 3, on: .standing).allSatisfy { $0.width == 1080 })

@@ -7,18 +7,58 @@ public enum Tiling {
     /// Where `count` windows go on a display, the main one first. They fill the visible frame without gaps.
     /// The first ones get a full lane each: a column, or a row on a standing display. The main one keeps its lane;
     /// more windows share the others in turn, so a new window never sends another one to a different lane.
-    public static func frames(count: Int, on display: Display, ratio: CGFloat? = nil) -> [CGRect] {
-        let v = display.visible
-        guard count > 1 else { return count == 1 ? [cut(v, 0...1, 0...1)] : [] }
-        let others = lanes(count: count, on: display) - 1
-        let main = ratio ?? share(count: count, on: display)
-        let lanes = parts(others, from: main)
-        func rect(_ lane: ClosedRange<CGFloat>, _ part: ClosedRange<CGFloat>) -> CGRect {
-            display.isStanding ? cut(v, part, lane) : cut(v, lane, part)
+    /// `least` is how small each window can get, as far as that is known. A window that needs more than its share gets it
+    /// from its neighbours. If there is not enough for all, they overlap.
+    public static func frames(count: Int, on display: Display, ratio: CGFloat? = nil, least: [CGSize] = []) -> [CGRect] {
+        let v = display.visible, isStanding = display.isStanding
+        guard count > 0 else { return [] }
+        func need(_ i: Int, across: Bool) -> CGFloat {
+            guard i < least.count else { return 0 }
+            return across != isStanding ? least[i].width : least[i].height
         }
-        return [rect(0...main, 0...1)] + (0..<count - 1).map { i in
-            let lane = i % others
-            return rect(lanes[lane], parts((count - 2 - lane) / others + 1, from: 0)[i / others])
+        let lanes = lanes(count: count, on: display)
+        let main = lanes == 1 ? 1 : ratio ?? share(count: count, on: display)
+        // The main window has the first lane, the others share the rest in turn.
+        let members = [[0]] + (1..<lanes).map { Array(stride(from: $0, to: count, by: lanes - 1)) }
+        let shares = [main] + Array(repeating: (1 - main) / CGFloat(max(lanes - 1, 1)), count: lanes - 1)
+        let across = split(isStanding ? v.height : v.width, shares, members.map { $0.map { need($0, across: true) }.max() ?? 0 })
+        var result = Array(repeating: CGRect.zero, count: count)
+        for (lane, windows) in zip(across, members) {
+            let along = split(isStanding ? v.width : v.height, windows.map { _ in 1 / CGFloat(windows.count) }, windows.map { need($0, across: false) })
+            for (i, part) in zip(windows, along) {
+                let (x, y) = isStanding ? (part, lane) : (lane, part)
+                result[i] = CGRect(left: v.minX + x.lowerBound, top: v.minY + y.lowerBound, right: v.minX + x.upperBound, bottom: v.minY + y.upperBound)
+            }
+        }
+        return result
+    }
+
+    /// Divides `length` by the shares, but gives every part at least what it needs.
+    private static func split(_ length: CGFloat, _ shares: [CGFloat], _ least: [CGFloat]) -> [ClosedRange<CGFloat>] {
+        // So that a window which does not need much is not squeezed to nothing.
+        let least = zip(shares, least).map { min(max($1, min($0 * length, 250)), length) }
+        if least.reduce(0, +) > length {
+            // From the first at the start to the last at the end, as evenly as it goes.
+            return least.enumerated().map { i, size in
+                let start = (length - size) * CGFloat(i) / CGFloat(least.count - 1)
+                return start...start + size
+            }
+        }
+        var sizes = shares.map { $0 * length }
+        var fixed: Set<Int> = []
+        while let i = sizes.indices.first(where: { !fixed.contains($0) && sizes[$0] < least[$0] - 0.01 }) {
+            fixed.insert(i)
+            sizes[i] = least[i]
+            // What is left goes to the others by their shares.
+            let others = sizes.indices.filter { !fixed.contains($0) }
+            let left = length - fixed.reduce(0) { $0 + sizes[$1] }, sum = others.reduce(0) { $0 + shares[$1] }
+            for j in others { sizes[j] = left * shares[j] / sum }
+        }
+        var edge: CGFloat = 0
+        return sizes.enumerated().map { i, size in
+            let start = edge
+            edge = i == sizes.count - 1 ? length : edge + size
+            return start...max(start, edge)
         }
     }
 
@@ -28,17 +68,6 @@ public enum Tiling {
     /// Three columns need a large display. Rows can be lower than columns are narrow.
     private static func lanes(count: Int, on display: Display) -> Int {
         min(count, display.isStanding || display.frame.width >= 2200 ? 3 : 2)
-    }
-
-    /// `start` to 1 in equal parts.
-    private static func parts(_ count: Int, from start: CGFloat) -> [ClosedRange<CGFloat>] {
-        let size = (1 - start) / CGFloat(count)
-        return (0..<count).map { start + size * CGFloat($0)...($0 == count - 1 ? 1 : start + size * CGFloat($0 + 1)) }
-    }
-
-    private static func cut(_ r: CGRect, _ x: ClosedRange<CGFloat>, _ y: ClosedRange<CGFloat>) -> CGRect {
-        CGRect(left: r.minX + r.width * x.lowerBound, top: r.minY + r.height * y.lowerBound,
-               right: r.minX + r.width * x.upperBound, bottom: r.minY + r.height * y.upperBound)
     }
 }
 
@@ -67,10 +96,10 @@ public struct TileOrder: Equatable, Sendable {
     public init() {}
 
     /// Where each of the windows on screen goes. New ones join at the end, in the order given.
-    public mutating func layout(_ windows: [CGWindowID], on display: Display) -> [(id: CGWindowID, frame: CGRect)] {
+    public mutating func layout(_ windows: [CGWindowID], on display: Display, least: [CGWindowID: CGSize] = [:]) -> [(id: CGWindowID, frame: CGRect)] {
         ids += windows.filter { !ids.contains($0) }
         let shown = ids.filter(windows.contains)
-        let frames = Tiling.frames(count: shown.count, on: display, ratio: ratio)
+        let frames = Tiling.frames(count: shown.count, on: display, ratio: ratio, least: shown.map { least[$0] ?? .zero })
         return zip(shown, frames).map { ($0, filling.contains($0) ? Tiling.frames(count: 1, on: display)[0] : $1) }
     }
 

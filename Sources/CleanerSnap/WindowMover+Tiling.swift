@@ -9,6 +9,8 @@ nonisolated struct Tiles {
         /// Before it was tiled.
         var earlier: CGRect
         var isFloating = false
+        /// It did not get smaller than this when it was asked to.
+        var least = CGSize.zero
         /// Where it was last asked to go, and what it made of that.
         var target: CGRect?
         var took = CGRect.null
@@ -18,6 +20,14 @@ nonisolated struct Tiles {
         var corrections: [ContinuousClock.Instant] = []
         /// Passes in a row in which its app did not answer or did not know where the window was.
         var misses = 0
+
+        /// Whether the size shows that the window needs more room than was known.
+        mutating func learn(_ size: CGSize, askedFor target: CGSize) -> Bool {
+            let before = least
+            if size.width > target.width + 2 { least.width = max(least.width, size.width) }
+            if size.height > target.height + 2 { least.height = max(least.height, size.height) }
+            return least.width > before.width + 2 || least.height > before.height + 2
+        }
     }
 
     var tiled: Set<CGDirectDisplayID> = []
@@ -158,7 +168,8 @@ extension WindowMover {
         for display in pass.displays where pass.tiled.contains(display.id) {
             if isFullScreenSpace(list.filter { home($0) == display.id }, on: display) { continue }
             let windows = tiled.filter { home($0) == display.id }
-            for (id, target) in tiles.orders[display.id, default: TileOrder()].layout(windows.map(\.id), on: display) {
+            let least = tiles.known.mapValues(\.least)
+            for (id, target) in tiles.orders[display.id, default: TileOrder()].layout(windows.map(\.id), on: display, least: least) {
                 guard let window = windows.first(where: { $0.id == id }) else { continue }
                 retry(place(window, target, on: display, in: list))
             }
@@ -324,14 +335,10 @@ extension WindowMover {
             if let asked = tile.asked {
                 guard now - asked > .milliseconds(350) else { return 0.4 }
                 tile.asked = nil
-                if window.frame.width > target.width + 20 || window.frame.height > target.height + 20 {
-                    // It cannot get that small.
-                    if answering(tile.pid, { try value(tile.window, "AXFullScreen") == true }) != false { return nil }
-                    tile.isFloating = true
-                    _ = answering(tile.pid) { try? put(free(tile, on: display)) }
-                    return 0
-                }
-                if target.insetBy(dx: -20, dy: -20).contains(window.frame) {
+                let isTooLarge = window.frame.width > target.width + 20 || window.frame.height > target.height + 20
+                if isTooLarge, answering(tile.pid, { try value(tile.window, "AXFullScreen") == true }) != false { return nil }
+                if tile.learn(window.frame.size, askedFor: target.size) { return 0 }
+                if isTooLarge || target.insetBy(dx: -20, dy: -20).contains(window.frame) {
                     tile.took = window.frame
                     return nil
                 }
@@ -367,6 +374,10 @@ extension WindowMover {
             tile.misses = 0
             tile.target = target
             tile.asked = .now
+            // An app that has not resized yet says nothing about how small the window can get.
+            let size = tile.took.size
+            if size.width != window.frame.width || size.width <= target.width + 2, size.height != window.frame.height || size.height <= target.height + 2,
+               tile.learn(size, askedFor: target.size) { return 0 }
             return 0.4
         }
         if let placed { return placed }
@@ -406,6 +417,7 @@ extension WindowMover {
             tile.target = nil
             tile.asked = nil
             tile.corrections = []
+            tile.least = .zero
             if tile.isFloating {
                 order.restore(id)
                 _ = try put(free(tile, on: display))
