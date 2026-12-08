@@ -19,7 +19,7 @@ public enum Targets {
         case .leftThird: cut(visible, x: 0, 1 / 3)
         case .centreThird: cut(visible, x: 1 / 3, 2 / 3)
         case .rightThird: cut(visible, x: 2 / 3, 1)
-        case .restore, .centre, .nextDisplay, .tile, .makeMain, .float: nil
+        case .restore, .centre, .nextDisplay, .tile, .makeMain, .float, .keepApp: nil
         }
     }
 

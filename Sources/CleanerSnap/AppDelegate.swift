@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let tiling = SystemTiling.current()
         let isOn = settings.snapsByDragging
         // The benchmarks must leave the user's windows alone.
+        tiler.keptApps = settings.keptApps
         tiler.set(trusted && !SystemTiling.isStageManagerOn && !Bench.isRunning ? settings.tiledDisplays : [])
         tap.set(paused: !isOn || tiling.pausesDragging, tiling: tiling, tiled: tiler.displays)
         var tapFailed = false
@@ -95,8 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func registerShortcuts() {
         // Without access the keys do nothing here, so they are left to other apps.
         HotKeys.shared.set(access.trusted ? SnapAction.allCases.compactMap { action in
-            // These two do nothing without a tiled display.
-            if action == .makeMain || action == .float, settings.tiledDisplays.isEmpty { return nil }
+            // Left to other apps while no display is tiled.
+            if action.needsTiling, settings.tiledDisplays.isEmpty { return nil }
             return settings.shortcuts[action].map { ($0, { [weak self] in self?.perform(action) }) }
         } : [])
     }
@@ -108,9 +109,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             return NSSound.beep()
         }
         let displays = Displays.current()
-        if action == .tile {
+        if action == .tile || action == .keepApp {
             return mover.findDisplay(pid: pid, displays: displays) { display in
-                DispatchQueue.main.async { self.toggleTiling(of: display ?? self.displayAtPointer()) }
+                DispatchQueue.main.async { self.toggle(action, on: display ?? self.displayAtPointer()) }
             }
         }
         mover.perform(action, pid: pid, displays: displays) { outcome in
@@ -127,9 +128,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         return displays.index(holding: point).map { displays[$0] }
     }
 
-    private func toggleTiling(of display: Display?) {
+    /// For Tile this display and Keep app on this display.
+    private func toggle(_ action: SnapAction, on display: Display?) {
         guard let display, !SystemTiling.isStageManagerOn else { return NSSound.beep() }
-        settings.tiledDisplays.formSymmetricDifference([Tiler.uuid(display.id)])
+        let uuid = Tiler.uuid(display.id)
+        if action == .tile {
+            settings.tiledDisplays.formSymmetricDifference([uuid])
+        } else if let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, tiler.isOn {
+            let isKept = settings.keptApps[app] == uuid
+            settings.keptApps[app] = isKept ? nil : uuid
+            // Nothing else would show that it worked.
+            if !isKept { tap.flash(display) }
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    private func isOn(_ action: SnapAction, on display: Display) -> Bool {
+        let uuid = Tiler.uuid(display.id)
+        if action == .tile { return settings.tiledDisplays.contains(uuid) }
+        return NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map { settings.keptApps[$0] == uuid } == true
     }
 
     @objc private func appQuit(_ notification: Notification) {
@@ -190,18 +208,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard item.action == #selector(performItem) else { return true }
-        let action = item.representedObject as? SnapAction
-        if action == .tile {
+        guard let action = item.representedObject as? SnapAction else { return false }
+        if action == .tile || action == .keepApp {
             // The menu bar belongs to the display the pointer is on.
-            item.state = displayAtPointer().map { settings.tiledDisplays.contains(Tiler.uuid($0.id)) } == true ? .on : .off
+            item.state = displayAtPointer().map { isOn(action, on: $0) } == true ? .on : .off
             if SystemTiling.isStageManagerOn { return false }
         }
-        return access.trusted && (action != .makeMain && action != .float || tiler.isOn)
+        return access.trusted && (!action.needsTiling || tiler.isOn)
     }
 
     @objc private func performItem(_ item: NSMenuItem) {
         guard let action = item.representedObject as? SnapAction else { return }
-        if action == .tile { toggleTiling(of: displayAtPointer()) } else { perform(action) }
+        if action == .tile || action == .keepApp { toggle(action, on: displayAtPointer()) } else { perform(action) }
     }
 
     @objc private func toggleDragging() {

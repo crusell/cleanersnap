@@ -25,6 +25,10 @@ nonisolated struct Tiles {
     var known: [CGWindowID: Tile] = [:]
     /// Windows that could not be tiled so far, with the number of tries. `giveUp` is until they leave the screen.
     var tries: [CGWindowID: Int] = [:]
+    /// Windows that are not new any more; nil before the first pass. With the windows on screen then, and tries to move a new one.
+    var old: Set<CGWindowID>?
+    var before: [ScreenWindow] = []
+    var sends: [CGWindowID: Int] = [:]
     /// The tiles on screen in the last pass.
     var shown: [ScreenWindow] = []
     /// Everything on screen at the last look, how often that has changed since the last pass, and when windows last slid.
@@ -43,6 +47,8 @@ nonisolated struct TilePass: Sendable {
     var displays: [Display]
     var tiled: Set<CGDirectDisplayID>
     var apps: Set<pid_t>
+    /// Where new windows of some apps go.
+    var kept: [pid_t: CGDirectDisplayID]
     /// Where the mouse button was released after a drag.
     var released: CGPoint?
     var changedSpace: Bool
@@ -121,17 +127,23 @@ extension WindowMover {
         var again: Double?
         func retry(_ seconds: Double?) { again = [again, seconds].compactMap(\.self).min() }
 
-        let list = WindowProbe.onScreen().filter { window in
+        var list = WindowProbe.onScreen().filter { window in
             pass.apps.contains(window.pid) && pass.displays.contains { $0.frame.intersects(window.frame) }
         }
         if let wait = unsteady(list, dropped: pass.released != nil) { return .init(isDone: false, again: wait) }
+        let ids = Set(list.map(\.id))
+        let sent = sendNew(list, pass)
+        if !sent.isEmpty {
+            // They are tiled once they have arrived.
+            list.removeAll { sent.contains($0.id) }
+            retry(0.05)
+        }
         func home(_ window: ScreenWindow) -> CGDirectDisplayID? {
             pass.displays.index(holding: window.frame).map { pass.displays[$0].id }.flatMap { pass.tiled.contains($0) ? $0 : nil }
         }
         for window in list where tiles.known[window.id] == nil && tiles.tries[window.id, default: 0] < Tiles.giveUp && home(window) != nil {
             retry(recognise(window, in: list))
         }
-        let ids = Set(list.map(\.id))
         if !pass.changedSpace { followTabs(list, ids, home: home) }
         forgetClosed(ids)
         for id in ids {
@@ -152,6 +164,39 @@ extension WindowMover {
             }
         }
         return .init(again: again)
+    }
+
+    /// Sends new windows of kept apps to their display. Returns those that are on their way.
+    private func sendNew(_ list: [ScreenWindow], _ pass: TilePass) -> Set<CGWindowID> {
+        // Windows that are minimised or on other Spaces are not new when they appear.
+        let old = tiles.old ?? WindowProbe.all()
+        var sent: Set<CGWindowID> = []
+        for window in list where !old.contains(window.id) {
+            guard let id = pass.kept[window.pid], let to = pass.displays.first(where: { $0.id == id }),
+                  let i = pass.displays.index(holding: window.frame), pass.displays[i].id != id,
+                  pass.released == nil,  // a tab just dragged out of its window belongs where it was dropped
+                  // A new tab stays with its window.
+                  !tiles.before.contains(where: { $0.pid == window.pid && $0.frame.isClose(to: window.frame) && !list.map(\.id).contains($0.id) }),
+                  tiles.sends[window.id, default: 0] < Tiles.giveUp else { continue }
+            tiles.sends[window.id, default: 0] += 1
+            let isDone = answering(window.pid) {
+                let found = try matches(window, in: list)
+                // Dialogs stay where they are.
+                guard let element = try found.first(where: isMovable) else { return !found.isEmpty }
+                let target = Placement.nextDisplay(frame: window.frame, from: pass.displays[i], to: to)
+                _ = try put(Move(window: element, pid: window.pid, target: target, display: to,
+                                 resizes: isSettable(element, kAXSizeAttribute), snapsFrom: nil))
+                sent.insert(window.id)
+                return true
+            }
+            if isDone != true { sent.insert(window.id) } else { tiles.sends[window.id] = Tiles.giveUp }
+        }
+        // One that could not be moved yet is still new in the next pass.
+        let waiting = sent.filter { tiles.sends[$0, default: 0] < Tiles.giveUp }
+        tiles.old = old.union(list.map(\.id)).subtracting(waiting)
+        tiles.sends = tiles.sends.filter { waiting.contains($0.key) }
+        tiles.before = list
+        return sent
     }
 
     /// While the Space changes, WindowServer lists the windows of both and slides them across the screen.

@@ -3,7 +3,7 @@ public enum SnapAction: String, CaseIterable, Codable, Sendable {
     case topLeft, topRight, bottomLeft, bottomRight
     case leftThird, centreThird, rightThird
     case restore, centre, nextDisplay
-    case tile, makeMain, float
+    case tile, makeMain, float, keepApp
 }
 
 extension SnapAction {
@@ -13,10 +13,13 @@ extension SnapAction {
         ("Quarters", [.topLeft, .topRight, .bottomLeft, .bottomRight]),
         ("Thirds", [.leftThird, .centreThird, .rightThird]),
         ("Other", [.maximise, .restore, .centre, .nextDisplay]),
-        ("Tiling (Beta)", [.tile, .makeMain, .float]),
+        ("Tiling (Beta)", [.tile, .makeMain, .float, .keepApp]),
     ]
 
-    public var isBeta: Bool { self == .tile || self == .makeMain || self == .float }
+    public var isBeta: Bool { self == .tile || needsTiling }
+
+    /// Does nothing unless a display is tiled.
+    public var needsTiling: Bool { self == .makeMain || self == .float || self == .keepApp }
 
     public var title: String {
         switch self {
@@ -36,6 +39,7 @@ extension SnapAction {
         case .tile: "Tile this display"
         case .makeMain: "Make main window"
         case .float: "Float window"
+        case .keepApp: "Keep app on this display"
         }
     }
 }

@@ -41,6 +41,7 @@ extension SnapAction {
         case .tile: keys(0x11, "T")
         case .makeMain: keys(0x24, "↩")
         case .float: keys(0x23, "P")
+        case .keepApp: keys(0x25, "L")
         }
     }
 }

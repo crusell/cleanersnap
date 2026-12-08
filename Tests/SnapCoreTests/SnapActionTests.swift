@@ -6,7 +6,7 @@ import Testing
     #expect(SnapAction.allCases.map(\.rawValue) == [
         "leftHalf", "rightHalf", "maximise", "topLeft", "topRight", "bottomLeft", "bottomRight",
         "leftThird", "centreThird", "rightThird", "restore", "centre", "nextDisplay",
-        "tile", "makeMain", "float",
+        "tile", "makeMain", "float", "keepApp",
     ])
 }
 

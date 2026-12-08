@@ -19,6 +19,12 @@ nonisolated enum WindowProbe {
         }
     }
 
+    /// Every window there is, on screen or not.
+    static func all() -> Set<CGWindowID> {
+        let list = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [NSDictionary] ?? []
+        return Set(list.compactMap { $0[kCGWindowNumber] as? CGWindowID })
+    }
+
     static func frame(of id: CGWindowID) -> CGRect? { describe([id]).first.flatMap(bounds) }
 
     /// Those of the windows that have not been closed, on screen or not.

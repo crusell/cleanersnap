@@ -64,6 +64,13 @@ final class EventTap {
     /// Ends the current drag, so a preview can never be left behind.
     func reset() { apply(tracker.reset()) }
 
+    /// Shows for a moment which display something was done to.
+    func flash(_ display: Display) {
+        reset()
+        preview.show(Zone(action: .maximise, display: display, needsDwell: false))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.preview.hide() }
+    }
+
     /// Runs for every event, so it only does arithmetic. Questions to WindowServer and apps go to other queues.
     func handle(_ type: CGEventType, _ event: CGEvent) {
         switch type {

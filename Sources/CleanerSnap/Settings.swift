@@ -7,7 +7,8 @@ import SnapCore
 final class Settings {
     static let shared = Settings(.standard)
 
-    private static let knowsTiling = "ShortcutsKnowTiling"
+    /// 1 (saved as true) once tiling existed, 2 with Keep app.
+    private static let version = "ShortcutsKnowTiling"
     @ObservationIgnored private let defaults: UserDefaults
     /// Called after a change that the menu, the shortcuts or drag snapping must follow.
     @ObservationIgnored var onChange: () -> Void = {}
@@ -15,7 +16,7 @@ final class Settings {
     var shortcuts: ShortcutTable {
         didSet {
             // The defaults are not saved, so there is nothing to decode at launch.
-            defaults.set(true, forKey: Self.knowsTiling)
+            defaults.set(2, forKey: Self.version)
             defaults.set(shortcuts == .defaults ? nil : try? JSONEncoder().encode(shortcuts.saved), forKey: "Shortcuts")
             onChange()
         }
@@ -36,6 +37,14 @@ final class Settings {
         }
     }
 
+    /// Apps whose new windows go to one display: bundle identifier to the display's UUID.
+    @ObservationIgnored var keptApps: [String: String] {
+        didSet {
+            defaults.set(keptApps, forKey: "KeptApps")
+            onChange()
+        }
+    }
+
     @ObservationIgnored var guideSeen: Bool {
         didSet { defaults.set(guideSeen, forKey: "GuideSeen") }
     }
@@ -48,9 +57,14 @@ final class Settings {
         var shortcuts = defaults.data(forKey: "Shortcuts")
             .flatMap { try? JSONDecoder().decode([String: Shortcut].self, from: $0) }
             .map(ShortcutTable.init(saved:)) ?? .defaults
-        // Saved before tiling existed, so its actions are not missing because the user cleared them.
-        if shortcuts != .defaults, !defaults.bool(forKey: Self.knowsTiling) { shortcuts.addMissing([.tile, .makeMain, .float]) }
+        // Saved before these actions existed, so they are not missing because the user cleared them.
+        if shortcuts != .defaults {
+            let version = defaults.integer(forKey: Self.version)
+            if version < 1 { shortcuts.addMissing([.tile, .makeMain, .float]) }
+            if version < 2 { shortcuts.addMissing([.keepApp]) }
+        }
         self.shortcuts = shortcuts
+        keptApps = defaults.dictionary(forKey: "KeptApps") as? [String: String] ?? [:]
         tiledDisplays = Set(defaults.stringArray(forKey: "TiledDisplays") ?? [])
         snapsByDragging = defaults.object(forKey: "SnapByDragging") as? Bool ?? true
         guideSeen = defaults.bool(forKey: "GuideSeen")

@@ -233,6 +233,25 @@ enum Bench {
             await check("\(round) last but one", tiles(1), send("close"))
             await check("\(round) last", [], send("close"))
         }
+        // Two halves of the screen as two displays, the right one tiled and the app kept on it.
+        tiler.set([])
+        let v = display.visible
+        let halves = [0, 1].map { i in
+            let x = v.minX + v.width / 2 * CGFloat(i)
+            return Display(id: 900_001 + CGDirectDisplayID(i), frame: CGRect(x: x, y: display.frame.minY, width: v.width / 2, height: display.frame.height),
+                           visible: CGRect(x: x, y: v.minY, width: v.width / 2, height: v.height))
+        }
+        let right = Tiler.uuid(halves[1].id)
+        tiler.connected = { halves }
+        tiler.keptApps = ["only": right]
+        tiler.set([right])
+        try? await Task.sleep(for: .milliseconds(500))
+        await check("kept 1", Tiling.frames(count: 1, on: halves[1]), send("open"))
+        await check("kept 2", Tiling.frames(count: 2, on: halves[1]), send("open"))
+        tiler.keptApps = [:]
+        send("open")()
+        try? await Task.sleep(for: .seconds(1))
+        if !windows().contains(where: { halves[0].frame.contains($0.frame) }) { failures.append("not kept: \(windows().map(\.frame))") }
         kill(pid, SIGKILL)
         times.sort()
         let median = times.isEmpty ? 0 : times[times.count / 2], p95 = times.isEmpty ? 0 : times[times.count * 95 / 100]
@@ -275,7 +294,7 @@ enum Bench {
         let least = argument(after: "--min")?.split(separator: "x").compactMap { Double($0) } ?? [0, 0]
         // The extra halves go through the whole cycle, which starts over after Centre.
         let actions = ([.leftHalf, .centre, .leftHalf, .leftHalf, .leftHalf] + SnapAction.allCases)
-            .filter { ($0 != .nextDisplay || displays.count > 1) && ![.tile, .makeMain, .float].contains($0) }
+            .filter { ($0 != .nextDisplay || displays.count > 1) && !$0.isBeta }
         var times: [Double] = []
         var failures: [String] = []
         for _ in 1...20 {

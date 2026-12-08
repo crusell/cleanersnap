@@ -6,9 +6,13 @@ import SnapCore
 /// Whatever happens only asks for a pass; the mover does the work on its own queue.
 final class Tiler {
     private let mover: WindowMover
-    /// The apps whose windows are tiled. The benchmark tiles only its own.
-    private var apps: Set<pid_t> = []
+    /// The apps whose windows are tiled, with their bundle identifiers. The benchmark tiles only its own.
+    private var apps: [pid_t: String] = [:]
     private let only: pid_t?
+    /// The benchmark pretends that there are two.
+    var connected: @MainActor () -> [Display] = Displays.current
+    /// Bundle identifiers of apps whose new windows go to one display, and its UUID.
+    var keptApps: [String: String] = [:]
     private var uuids: Set<String> = []
     private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
 
@@ -27,7 +31,7 @@ final class Tiler {
 
     /// The tiled displays that are connected.
     var displays: Set<CGDirectDisplayID> {
-        isOn ? Set(Displays.current().map(\.id).filter { uuids.contains(Self.uuid($0)) }) : []
+        isOn ? Set(connected().map(\.id).filter { uuids.contains(Self.uuid($0)) }) : []
     }
 
     /// Display numbers change when a display is connected again. These do not.
@@ -82,7 +86,11 @@ final class Tiler {
         next = nil
         // Stage Manager may have been turned on since.
         guard isOn, !SystemTiling.isStageManagerOn else { return }
-        let pass = TilePass(displays: Displays.current(), tiled: displays, apps: apps, released: released,
+        let connected = connected()
+        let kept = keptApps.isEmpty ? [:] : apps.compactMapValues { app in
+            keptApps[app].flatMap { uuid in connected.first { Self.uuid($0.id) == uuid }?.id }
+        }
+        let pass = TilePass(displays: connected, tiled: displays, apps: Set(apps.keys), kept: kept, released: released,
                             changedSpace: .now - changedSpace < .seconds(1), closed: closed)
         released = nil
         closed = []
@@ -115,7 +123,7 @@ final class Tiler {
     private func stop() {
         for (center, token) in tokens { center.removeObserver(token) }
         tokens = []
-        apps = []
+        apps = [:]
         released = nil
         lastLook?.cancel()
         mover.stopTiling()
@@ -128,14 +136,15 @@ final class Tiler {
     }
 
     private func observeApps() {
-        let running = only.map { [$0] } ?? NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() }.map(\.processIdentifier)
-        for pid in running where !apps.contains(pid) {
+        let regular = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() }
+        let running = only.map { [$0: "only"] }
+            ?? Dictionary(regular.map { ($0.processIdentifier, $0.bundleIdentifier ?? "") }, uniquingKeysWith: { $1 })
+        for pid in running.keys where apps[pid] == nil {
             mover.observe(pid, callback: changed, context: UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque())) {
                 DispatchQueue.main.async { self.poke() }
             }
         }
-        apps = Set(running)
+        apps = running
         poke()
     }
 }

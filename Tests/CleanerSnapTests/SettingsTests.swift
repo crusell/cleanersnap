@@ -49,6 +49,18 @@ import Testing
         }
     }
 
+    @Test func shortcutsSavedBeforeKeepAppGetOnlyThat() throws {
+        try withDefaults { defaults in
+            var old = ShortcutTable.defaults
+            old[.keepApp] = nil
+            old[.tile] = nil
+            defaults.set(try JSONEncoder().encode(old.saved), forKey: "Shortcuts")
+            defaults.set(true, forKey: "ShortcutsKnowTiling")
+            let settings = Settings(defaults)
+            #expect(settings.shortcuts[.keepApp] == SnapAction.keepApp.defaultShortcut && settings.shortcuts[.tile] == nil)
+        }
+    }
+
     @Test func restoreDefaults() {
         withDefaults { defaults in
             let settings = Settings(defaults)

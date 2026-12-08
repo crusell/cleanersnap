@@ -64,8 +64,10 @@ Press ⌃⌥T and the windows on that display arrange themselves: one main windo
 | Fill the display, and back | ⌃⌥↑ ⌃⌥↓ |
 | Float the window, or tile it again | ⌃⌥P |
 | Send it to the next display | ⌃⌥⌘→ |
+| Keep the app on this display, on or off | ⌃⌥L |
 
 - Drop a window on another one to swap them.
+- New windows of an app you keep on a display open there. You can still move them. This works while any display is tiled.
 - The first windows get a column each: two, or three on a display at least 2200 points wide. The main window keeps its column, and more windows share the others.
 - A display that is taller than it is wide works the same way with three rows.
 - Dialogs, windows of a fixed size and windows that cannot get small enough float.
@@ -78,7 +80,7 @@ Press ⌃⌥T and the windows on that display arrange themselves: one main windo
 - Looks, colours and gaps between windows
 - Moving or resizing a window with a key held
 - Title bar and window button actions
-- Rules per app, exact sizes and saved layouts
+- Other rules per app, exact sizes and saved layouts
 - A key that stops snapping: move away from the edge instead
 
 ## Limits
