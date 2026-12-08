@@ -62,13 +62,13 @@ private extension Display {
     @Test func mainSwapAndRemove() {
         var o = TileOrder()
         _ = order(&o, [1, 2, 3])
-        o.makeMain(3)
+        o.makeMain(3, among: [1, 2, 3])
         #expect(o.ids == [3, 1, 2])
         o.swap(3, 2)
         #expect(o.ids == [2, 1, 3])
         o.remove(1)
         #expect(o.ids == [2, 3])
-        o.makeMain(7)
+        o.makeMain(7, among: [])
         o.swap(7, 2)
         #expect(o.ids == [2, 3])
     }
@@ -76,21 +76,36 @@ private extension Display {
     @Test func anotherTabTakesThePlace() {
         var o = TileOrder()
         _ = order(&o, [1, 2, 3])
-        o.fill(2)
-        o.replace(2, with: 9)
+        o.fill(2, among: [1, 2, 3])
+        let first = o.replace(2, with: 9, evenIfPlaced: false)
+        #expect(first)
         #expect(o.ids == [1, 9, 3])
-        #expect(o.filling == 9)
-        o.replace(9, with: 3)
-        #expect(o.ids == [1, 9, 3])
+        #expect(o.filling == [9])
+        // Both have a place: after a change of Space they keep it, as merged tabs they share one.
+        let otherSpace = o.replace(1, with: 3, evenIfPlaced: false)
+        let merged = o.replace(1, with: 3, evenIfPlaced: true)
+        #expect(!otherSpace && merged)
+        #expect(o.ids == [3, 9])
     }
 
     @Test func fillingLeavesTheOthersInPlace() {
         var o = TileOrder()
         let before = o.layout([1, 2, 3], on: .main)
-        o.fill(2)
+        o.fill(2, among: [1, 2, 3])
         let after = o.layout([1, 2, 3], on: .main)
         #expect(after[1].frame == Display.main.visible)
         #expect(after[0].frame == before[0].frame && after[2].frame == before[2].frame)
+    }
+
+    @Test func fillingOnOneSpaceLeavesTheOther() {
+        var o = TileOrder()
+        _ = order(&o, [1, 2, 3, 4])
+        o.fill(1, among: [1, 2])
+        o.fill(3, among: [3, 4])
+        o.makeMain(4, among: [3, 4])
+        #expect(o.filling == [1])
+        o.restore(1)
+        #expect(o.filling.isEmpty)
     }
 
     @Test func resizingStopsAtTheLimits() {

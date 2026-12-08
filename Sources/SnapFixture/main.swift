@@ -45,6 +45,8 @@ func run(_ command: String) {
     case "close": opened.popLast()?.close()
     case "mini": opened.last?.miniaturize(nil)
     case "demini": opened.last?.deminiaturize(nil)
+    case "full": opened.last?.toggleFullScreen(nil)
+    case "front": app.activate(ignoringOtherApps: true)
     case "hide": app.hide(nil)
     case "unhide": app.unhide(nil)
     default: exit(0)

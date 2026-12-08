@@ -42,7 +42,7 @@ actor WindowMover {
     /// A copy of where windows were snapped, for `isSnapped`.
     private let snapped = Mutex<[(pid: pid_t, frame: CGRect)]>([])
     /// Apps that did not answer, left alone until the given time.
-    private var skipped: [pid_t: ContinuousClock.Instant] = [:]
+    var skipped: [pid_t: ContinuousClock.Instant] = [:]
     /// Moves waiting for their second look, by number.
     private var unsettled: [Int: Move] = [:]
     private var count = 0
@@ -160,7 +160,6 @@ actor WindowMover {
     @discardableResult
     private func start(_ move: Move) -> Bool {
         var move = move
-        unsettled = unsettled.filter { $0.value.window != move.window }
         // It answered until now, so a timeout here means it is busy resizing. The second look finishes the move.
         move.seen = try? put(move)
         lookAgain(at: move)
@@ -221,6 +220,7 @@ actor WindowMover {
     /// Moves the window and returns the frame it took.
     func put(_ move: Move) throws -> CGRect? {
         let window = move.window, target = move.target
+        unsettled = unsettled.filter { $0.value.window != window }
         var result: CGRect?
         try withoutAnimation(AXUIElementCreateApplication(move.pid)) {
             if move.resizes {

@@ -38,6 +38,7 @@
 - There are no events, only passes. Each pass compares WindowServer's list of windows on screen with where they belong, so a missed notification is made good by the next pass. That list holds only the visible Spaces, which gives each Space its own layout without a Spaces API.
 - A window is matched with its Accessibility element by app and frame, and the match is checked before every move. While a window is animated the two differ, and it is left alone.
 - Moved and resized notifications are not observed, so our own moves cause no passes. A drag ends with the event tap hearing the button.
+- While the Space changes, WindowServer lists the windows of both Spaces and slides them across the screen. So a pass acts only once two looks agree, and waits longer after windows have slid.
 - A window that is too large for its tile after 0.35 s floats. So does one that had to be put back more than three times in two seconds.
 - On a locked screen apps do not tell where their windows are, so nothing is done.
 - With no display tiled there are no observers and no timers. `--bench-tile` tests it with windows of its own.

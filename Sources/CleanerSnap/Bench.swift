@@ -206,6 +206,12 @@ enum Bench {
                                      ("tab", 4), ("switch", 4), ("switch", 4), ("close", 4), ("close", 3), ("close", 2)] {
                 await check("\(round) \(command)", tiles(count), send(command))
             }
+            if round == 5 {
+                // Windows on the desktop must not move while one is in full screen.
+                send("full")()
+                try? await Task.sleep(for: .seconds(3))
+                await check("back from full screen", tiles(2), send("full"))
+            }
             // The last window opened has the focus and is the second tile.
             if round == 5 {
                 // Only the app in front has a focused window for sure.

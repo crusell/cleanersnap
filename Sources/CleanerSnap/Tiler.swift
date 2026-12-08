@@ -14,7 +14,7 @@ final class Tiler {
 
     private var next: (due: DispatchTime, pass: DispatchWorkItem)?
     private var released: CGPoint?
-    private var changedSpace = false
+    private var changedSpace = ContinuousClock.now - .seconds(9)
     private var closed: [TilePass.Closed] = []
     private var lastLook: DispatchWorkItem?
 
@@ -45,7 +45,7 @@ final class Tiler {
     }
 
     /// Something may have changed on screen.
-    func poke(after delay: Double = 0.025) {
+    func poke(after delay: Double = 0.01) {
         guard isOn else { return }
         pass(after: delay)
         // WindowServer may drop a closed window only when its animation is over.
@@ -69,7 +69,6 @@ final class Tiler {
 
     private func pass(after delay: Double) {
         let due = DispatchTime.now() + delay
-        if !isOn { return }
         if let next {
             if next.due <= due { return }
             next.pass.cancel()
@@ -81,17 +80,16 @@ final class Tiler {
 
     private func arrange() {
         next = nil
-        guard isOn else { return }
+        // Stage Manager may have been turned on since.
+        guard isOn, !SystemTiling.isStageManagerOn else { return }
         let pass = TilePass(displays: Displays.current(), tiled: displays, apps: apps, released: released,
-                            changedSpace: changedSpace, closed: closed)
+                            changedSpace: .now - changedSpace < .seconds(1), closed: closed)
         released = nil
         closed = []
-        changedSpace = false
         mover.arrange(pass) { result in
             DispatchQueue.main.async {
                 if !result.isDone {
                     self.released = self.released ?? pass.released
-                    self.changedSpace = self.changedSpace || pass.changedSpace
                     self.closed += pass.closed
                 }
                 if let again = result.again { self.pass(after: again) }
@@ -105,8 +103,8 @@ final class Tiler {
         on(workspace, NSWorkspace.didTerminateApplicationNotification) { $0.observeApps() }
         on(workspace, NSWorkspace.didWakeNotification) { $0.poke(after: 1) }
         on(workspace, NSWorkspace.activeSpaceDidChangeNotification) {
-            $0.changedSpace = true
-            $0.poke()
+            $0.changedSpace = .now
+            $0.poke(after: 0.1)
         }
         // macOS moves windows about itself for a moment.
         on(.default, NSApplication.didChangeScreenParametersNotification) { $0.poke(after: 0.5) }

@@ -27,11 +27,15 @@ nonisolated struct Tiles {
     var tries: [CGWindowID: Int] = [:]
     /// The tiles on screen in the last pass.
     var shown: [ScreenWindow] = []
+    /// Everything on screen at the last look, how often that has changed since the last pass, and when windows last slid.
+    var seen: [ScreenWindow] = []
+    var changes = 0
+    var slid: ContinuousClock.Instant?
     var observers: [pid_t: AXObserver] = [:]
     /// What the observers hand to their callback.
     var context: UInt = 0
 
-    static let giveUp = 5
+    static let giveUp = 10
 }
 
 /// Everything one pass goes by.
@@ -49,7 +53,7 @@ nonisolated struct TilePass: Sendable {
     struct Closed: @unchecked Sendable { let window: AXUIElement }
 
     struct Result: Sendable {
-        /// False if the mouse button was still down, so nothing was done.
+        /// False if the mouse button was down or windows were still moving, so nothing was done.
         var isDone = true
         /// Seconds until another pass is needed.
         var again: Double?
@@ -66,6 +70,7 @@ extension WindowMover {
     nonisolated func stopTiling() {
         onQueue { mover in
             for pid in mover.tiles.observers.keys { mover.stopObserving(pid) }
+            for id in mover.tiles.known.keys { mover.letGo(id) }
             mover.tiles = Tiles()
         }
     }
@@ -104,14 +109,22 @@ extension WindowMover {
     // MARK: A pass
 
     private func arrange(_ pass: TilePass) -> TilePass.Result {
+        let stopped = tiles.tiled.subtracting(pass.tiled)
         tiles.tiled = pass.tiled
+        for window in tiles.shown {
+            guard let i = pass.displays.index(holding: window.frame), stopped.contains(pass.displays[i].id) else { continue }
+            letGo(window.id)
+        }
         // On a locked screen apps do not tell where their windows are.
         guard !pass.tiled.isEmpty, !Self.isLocked else { return .init() }
         if Self.isButtonDown { return .init(isDone: false, again: pass.released == nil ? 0.1 : 0.02) }
         var again: Double?
         func retry(_ seconds: Double?) { again = [again, seconds].compactMap(\.self).min() }
 
-        let list = WindowProbe.onScreen().filter { pass.apps.contains($0.pid) }
+        let list = WindowProbe.onScreen().filter { window in
+            pass.apps.contains(window.pid) && pass.displays.contains { $0.frame.intersects(window.frame) }
+        }
+        if let wait = unsteady(list, dropped: pass.released != nil) { return .init(isDone: false, again: wait) }
         func home(_ window: ScreenWindow) -> CGDirectDisplayID? {
             pass.displays.index(holding: window.frame).map { pass.displays[$0].id }.flatMap { pass.tiled.contains($0) ? $0 : nil }
         }
@@ -119,7 +132,7 @@ extension WindowMover {
             retry(recognise(window, in: list))
         }
         let ids = Set(list.map(\.id))
-        if !pass.changedSpace { followTabs(list, ids) }
+        if !pass.changedSpace { followTabs(list, ids, home: home) }
         forgetClosed(ids)
         for id in ids {
             guard let window = tiles.known[id]?.window, pass.closed.contains(where: { $0.window == window }) else { continue }
@@ -131,23 +144,38 @@ extension WindowMover {
         if let point = pass.released { swap(tiled, at: point, home: home) }
 
         for display in pass.displays where pass.tiled.contains(display.id) {
+            if isFullScreenSpace(list.filter { home($0) == display.id }, on: display) { continue }
             let windows = tiled.filter { home($0) == display.id }
             for (id, target) in tiles.orders[display.id, default: TileOrder()].layout(windows.map(\.id), on: display) {
                 guard let window = windows.first(where: { $0.id == id }) else { continue }
-                switch place(window, target, on: display, in: list) {
-                case .fullScreenSpace: break
-                case .retry(let seconds):
-                    retry(seconds)
-                    continue
-                }
-                break
+                retry(place(window, target, on: display, in: list))
             }
         }
         return .init(again: again)
     }
 
+    /// While the Space changes, WindowServer lists the windows of both and slides them across the screen.
+    /// So a pass needs two looks that agree, and more time after windows have slid. Returns how long to wait.
+    private func unsteady(_ list: [ScreenWindow], dropped: Bool) -> Double? {
+        if list != tiles.seen, tiles.changes < 100 {
+            let slides = list.contains { new in
+                tiles.seen.contains { $0.id == new.id && $0.frame.size == new.frame.size && $0.frame.origin != new.frame.origin }
+                    && tiles.known[new.id]?.took.isClose(to: new.frame) != true
+            }
+            if slides, !dropped { tiles.slid = .now }
+            tiles.seen = list
+            tiles.changes += 1
+            return 0.025
+        }
+        if let slid = tiles.slid, .now - slid < .milliseconds(150) { return 0.05 }
+        tiles.slid = nil
+        tiles.changes = 0
+        return nil
+    }
+
     /// Finds the Accessibility side of a window. Returns when to try again.
     private func recognise(_ window: ScreenWindow, in list: [ScreenWindow]) -> Double? {
+        if let until = skipped[window.pid], .now < until { return 2.1 }
         let tries = tiles.tries[window.id, default: 0] + 1
         tiles.tries[window.id] = tries
         return answering(window.pid) {
@@ -164,7 +192,6 @@ extension WindowMover {
             tiles.tries[window.id] = nil
             tiles.known[window.id] = Tiles.Tile(window: element, pid: window.pid,
                                                 earlier: table.earlier(for: element, at: window.frame) ?? window.frame)
-            table.remove(element)
             if let observer = tiles.observers[window.pid] {
                 AXObserverAddNotification(observer, element, kAXUIElementDestroyedNotification as CFString, UnsafeMutableRawPointer(bitPattern: tiles.context))
             }
@@ -184,13 +211,16 @@ extension WindowMover {
     }
 
     /// Each tab is a window of its own, and only the selected one is on screen.
-    private func followTabs(_ list: [ScreenWindow], _ ids: Set<CGWindowID>) {
+    private func followTabs(_ list: [ScreenWindow], _ ids: Set<CGWindowID>, home: (ScreenWindow) -> CGDirectDisplayID?) {
         for new in list where tiles.known[new.id] != nil && !tiles.shown.contains(where: { $0.id == new.id }) {
             guard let old = tiles.shown.first(where: { !ids.contains($0.id) && $0.pid == new.pid && $0.frame.isClose(to: new.frame) }),
                   let tile = tiles.known[old.id] else { continue }
+            // Two windows that both have a place may have become tabs, or the Space has changed. Then no other window stays.
+            let display = home(new)
+            let stays = tiles.shown.contains { ids.contains($0.id) && home($0) == display }
+            guard let display, tiles.orders[display]?.replace(old.id, with: new.id, evenIfPlaced: stays) == true else { continue }
             tiles.known[new.id]?.earlier = tile.earlier
             tiles.known[new.id]?.isFloating = tile.isFloating
-            for display in tiles.orders.keys { tiles.orders[display]?.replace(old.id, with: new.id) }
         }
     }
 
@@ -201,6 +231,12 @@ extension WindowMover {
         let hidden = Set(tiles.known.keys).subtracting(onScreen)
         guard !hidden.isEmpty else { return }
         for id in hidden.subtracting(WindowProbe.existing(hidden)) { forget(id) }
+    }
+
+    /// The window stays where it is, as if it had been snapped there, so Restore still works.
+    private func letGo(_ id: CGWindowID) {
+        guard let tile = tiles.known.removeValue(forKey: id), !tile.isFloating, tile.target != nil else { return }
+        table.record(tile.window, pid: tile.pid, from: tile.earlier, to: tile.took)
     }
 
     private func forget(_ id: CGWindowID) {
@@ -216,69 +252,92 @@ extension WindowMover {
                 && !$0.frame.isClose(to: tile.took)
         }), let display = home(dragged), let order = tiles.orders[display] else { return }
         let other = windows.first {
-            $0.id != dragged.id && $0.id != order.filling && home($0) == display && tiles.known[$0.id]?.target?.contains(point) == true
+            $0.id != dragged.id && !order.filling.contains($0.id) && home($0) == display && tiles.known[$0.id]?.target?.contains(point) == true
         }
         if let other { tiles.orders[display]?.swap(dragged.id, other.id) }
     }
 
-    private enum Placed {
-        case retry(Double?)
-        /// macOS shows a full-screen Space there, which is not ours to arrange.
-        case fullScreenSpace
+    /// macOS shows a full-screen Space there, which is not ours to arrange. Only windows that reach the bottom
+    /// of the screen and are not where a pass put them are asked.
+    private func isFullScreenSpace(_ windows: [ScreenWindow], on display: Display) -> Bool {
+        windows.contains { window in
+            let tile = tiles.known[window.id]
+            guard window.frame.maxY >= display.frame.maxY - 1, window.frame.minY <= display.visible.minY + 1,
+                  tile?.took.isClose(to: window.frame) != true else { return false }
+            return answering(window.pid) {
+                try (tile.map { [$0.window] } ?? matches(window, in: windows)).contains { try value($0, "AXFullScreen") == true }
+            } ?? false
+        }
     }
 
-    private func place(_ window: ScreenWindow, _ target: CGRect, on display: Display, in list: [ScreenWindow]) -> Placed {
-        guard var tile = tiles.known[window.id] else { return .retry(nil) }
+    /// Returns when to look again.
+    private func place(_ window: ScreenWindow, _ target: CGRect, on display: Display, in list: [ScreenWindow]) -> Double? {
+        guard var tile = tiles.known[window.id] else { return nil }
         defer { tiles.known[window.id] = tile }
         let now = ContinuousClock.now
         if tile.target == target {
             if let asked = tile.asked {
-                guard now - asked > .milliseconds(350) else { return .retry(0.4) }
+                guard now - asked > .milliseconds(350) else { return 0.4 }
                 tile.asked = nil
                 if window.frame.width > target.width + 20 || window.frame.height > target.height + 20 {
                     // It cannot get that small.
+                    if answering(tile.pid, { try value(tile.window, "AXFullScreen") == true }) != false { return nil }
                     tile.isFloating = true
                     _ = answering(tile.pid) { try? put(free(tile, on: display)) }
-                    return .retry(0)
+                    return 0
                 }
                 if target.insetBy(dx: -20, dy: -20).contains(window.frame) {
                     tile.took = window.frame
-                    return .retry(nil)
+                    return nil
                 }
             } else if window.frame.isClose(to: tile.took) {
-                return .retry(nil)
+                return nil
             }
         }
-        let placed: Placed? = answering(tile.pid) {
+        let placed: Double?? = answering(tile.pid) {
             // After a drag the app may know a moment later than WindowServer where its window is,
             // and while a window is animated WindowServer does not give its real frame.
             if try frame(of: tile.window)?.isClose(to: window.frame) != true {
-                guard let found = try matches(window, in: list).first(where: isMovable) else {
+                if let found = try matches(window, in: list).first(where: isMovable) {
+                    tile.window = found
+                } else if let other = try mixedUp(with: window, in: list), let found = tiles.known[other]?.window {
+                    tiles.known[other]?.window = tile.window
+                    tile.window = found
+                } else {
                     tile.misses += 1
-                    return .retry(tile.misses < 25 ? 0.02 : nil)
+                    return tile.misses < 25 ? 0.02 : nil
                 }
-                tile.window = found
             }
-            if try value(tile.window, "AXFullScreen") == true { return .fullScreenSpace }
-            tile.misses = 0
+            if try value(tile.window, "AXFullScreen") == true { return nil }
             if tile.target == target {
                 tile.corrections = tile.corrections.filter { now - $0 < .seconds(2) } + [now]
                 if tile.corrections.count > 3 {
                     // Something keeps moving it, and it is not worth a fight.
                     tile.isFloating = true
-                    return .retry(0)
+                    return 0
                 }
             }
+            tile.took = try put(Move(window: tile.window, pid: tile.pid, target: target, display: display, resizes: true, snapsFrom: nil)) ?? target
+            table.remove(tile.window)
+            tile.misses = 0
             tile.target = target
-            tile.asked = now
-            // A timeout here means it is busy resizing.
-            let move = Move(window: tile.window, pid: tile.pid, target: target, display: display, resizes: true, snapsFrom: nil)
-            tile.took = (try? put(move)) ?? target
-            return .retry(0.4)
+            tile.asked = .now
+            return 0.4
         }
         if let placed { return placed }
+        // Not answering, or busy resizing.
+        tile.target = nil
         tile.misses += 1
-        return .retry(tile.misses < 3 ? 2.1 : nil)
+        return tile.misses < 5 ? 2.1 : nil
+    }
+
+    /// Windows of one app that were at the same place may have been taken for each other.
+    /// The one that is known by the element at this window's place, though it is somewhere else itself.
+    private func mixedUp(with window: ScreenWindow, in list: [ScreenWindow]) throws -> CGWindowID? {
+        try list.first {
+            guard $0.pid == window.pid, $0.id != window.id, !$0.frame.isClose(to: window.frame), let tile = tiles.known[$0.id] else { return false }
+            return try frame(of: tile.window)?.isClose(to: window.frame) == true
+        }?.id
     }
 
     /// Takes a window out of the tiling, back to the size it had.
@@ -303,7 +362,7 @@ extension WindowMover {
             tile.asked = nil
             tile.corrections = []
             if tile.isFloating {
-                if order.filling == id { order.fill(nil) }
+                order.restore(id)
                 _ = try put(free(tile, on: display))
             } else {
                 tile.earlier = frame
@@ -312,13 +371,14 @@ extension WindowMover {
             return true
         }
         if tile.isFloating || action == .nextDisplay { return nil }
-        let count = tiles.shown.count { tiles.known[$0.id]?.isFloating == false && displays.index(holding: $0.frame) == i }
+        let shown = tiles.shown.filter { tiles.known[$0.id]?.isFloating == false && displays.index(holding: $0.frame) == i }.map(\.id)
+        let count = shown.count
         switch action {
-        case .makeMain: order.makeMain(id)
+        case .makeMain: order.makeMain(id, among: shown)
         case .leftHalf where count > 1: order.resize(by: -0.05, count: count, on: display)
         case .rightHalf where count > 1: order.resize(by: 0.05, count: count, on: display)
-        case .maximise: order.fill(id)
-        case .restore where order.filling == id: order.fill(nil)
+        case .maximise: order.fill(id, among: shown)
+        case .restore where order.filling.contains(id): order.restore(id)
         default: return false
         }
         return true

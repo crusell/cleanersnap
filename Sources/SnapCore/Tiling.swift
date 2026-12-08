@@ -64,8 +64,8 @@ public struct ScreenWindow: Equatable, Sendable {
 /// so every Space has its own layout and a window comes back to where it was.
 public struct TileOrder: Equatable, Sendable {
     public private(set) var ids: [CGWindowID] = []
-    /// Fills the display until it is restored or closed, or another window is made main.
-    public private(set) var filling: CGWindowID?
+    /// They fill the display, one on each Space at most.
+    public private(set) var filling: Set<CGWindowID> = []
     /// The main window's part of the display; nil is the layout's own.
     public private(set) var ratio: CGFloat?
 
@@ -76,26 +76,28 @@ public struct TileOrder: Equatable, Sendable {
         ids += windows.filter { !ids.contains($0) }
         let shown = ids.filter(windows.contains)
         let frames = Tiling.frames(count: shown.count, on: display, ratio: ratio)
-        return zip(shown, frames).map { ($0, $0 == filling ? Tiling.frames(count: 1, on: display)[0] : $1) }
+        return zip(shown, frames).map { ($0, filling.contains($0) ? Tiling.frames(count: 1, on: display)[0] : $1) }
     }
 
     /// `new` is another tab of the window that `old` was, so it takes over its place.
-    /// A window that has a place already is not a new tab: it came with a change of Space.
-    public mutating func replace(_ old: CGWindowID, with new: CGWindowID) {
-        guard let i = ids.firstIndex(of: old), !ids.contains(new) else { return }
-        ids[i] = new
-        if filling == old { filling = new }
+    /// False if nothing was done.
+    public mutating func replace(_ old: CGWindowID, with new: CGWindowID, evenIfPlaced: Bool) -> Bool {
+        guard old != new, ids.contains(old), evenIfPlaced || !ids.contains(new) else { return false }
+        ids.removeAll { $0 == new }
+        ids[ids.firstIndex(of: old)!] = new
+        if filling.remove(old) != nil { filling.insert(new) }
+        return true
     }
 
     public mutating func remove(_ id: CGWindowID) {
         ids.removeAll { $0 == id }
-        if filling == id { filling = nil }
+        filling.remove(id)
     }
 
     /// The main window on this Space is the first one that is on screen, so `id` goes before all of them.
-    public mutating func makeMain(_ id: CGWindowID) {
+    public mutating func makeMain(_ id: CGWindowID, among shown: [CGWindowID]) {
         guard ids.contains(id) else { return }
-        filling = nil
+        filling.subtract(shown)
         ids.removeAll { $0 == id }
         ids.insert(id, at: 0)
     }
@@ -105,7 +107,12 @@ public struct TileOrder: Equatable, Sendable {
         ids.swapAt(i, j)
     }
 
-    public mutating func fill(_ id: CGWindowID?) { filling = id }
+    public mutating func fill(_ id: CGWindowID, among shown: [CGWindowID]) {
+        filling.subtract(shown)
+        filling.insert(id)
+    }
+
+    public mutating func restore(_ id: CGWindowID) { filling.remove(id) }
 
     /// Makes the main window's part larger or smaller while `count` windows are on screen.
     public mutating func resize(by step: CGFloat, count: Int, on display: Display) {

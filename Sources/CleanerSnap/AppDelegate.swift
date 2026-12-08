@@ -95,7 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func registerShortcuts() {
         // Without access the keys do nothing here, so they are left to other apps.
         HotKeys.shared.set(access.trusted ? SnapAction.allCases.compactMap { action in
-            settings.shortcuts[action].map { ($0, { [weak self] in self?.perform(action) }) }
+            // These two do nothing without a tiled display.
+            if action == .makeMain || action == .float, settings.tiledDisplays.isEmpty { return nil }
+            return settings.shortcuts[action].map { ($0, { [weak self] in self?.perform(action) }) }
         } : [])
     }
 
