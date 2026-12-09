@@ -61,6 +61,8 @@ nonisolated struct TilePass: Sendable {
     var apps: Set<pid_t>
     /// Where new windows of some apps go.
     var kept: [pid_t: CGDirectDisplayID]
+    /// Apps whose new windows float.
+    var floating: Set<pid_t>
     /// Where the mouse button was released after a drag.
     var released: CGPoint?
     var changedSpace: Bool
@@ -165,7 +167,7 @@ extension WindowMover {
             pass.displays.holding(window.frame).map(\.id).flatMap { pass.tiled.contains($0) ? $0 : nil }
         }
         for window in list where tiles.known[window.id] == nil && tiles.tries[window.id, default: 0] < Tiles.giveUp && home(window) != nil {
-            retry(recognise(window, in: list))
+            retry(recognise(window, in: list, floats: pass.floating.contains(window.pid)))
         }
         if !pass.changedSpace { followTabs(list, ids, home: home) }
         forgetClosed(ids)
@@ -246,7 +248,7 @@ extension WindowMover {
     }
 
     /// Finds the Accessibility side of a window. Returns when to try again.
-    private func recognise(_ window: ScreenWindow, in list: [ScreenWindow]) -> Double? {
+    private func recognise(_ window: ScreenWindow, in list: [ScreenWindow], floats: Bool) -> Double? {
         if let until = skipped[window.pid], .now < until { return 2.1 }
         let tries = tiles.tries[window.id, default: 0] + 1
         tiles.tries[window.id] = tries
@@ -262,7 +264,8 @@ extension WindowMover {
                 return candidates.isEmpty && tries < Tiles.giveUp ? 0.1 : nil
             }
             tiles.tries[window.id] = nil
-            let tile = Tiles.Tile(window: element, pid: window.pid, earlier: table.earlier(for: element, at: window.frame) ?? window.frame)
+            var tile = Tiles.Tile(window: element, pid: window.pid, earlier: table.earlier(for: element, at: window.frame) ?? window.frame)
+            tile.isFloating = floats
             tiles.known[window.id] = tile
             observeClosing(tile)
             return nil
@@ -419,7 +422,7 @@ extension WindowMover {
 
     /// What an action does to a window on a tiled display. nil if it does what it does elsewhere.
     /// The pass that follows moves the windows.
-    func tile(_ action: SnapAction, _ window: AXUIElement, at frame: CGRect, displays: [Display]) throws -> Bool? {
+    func tile(_ action: SnapAction, _ window: AXUIElement, at frame: CGRect, displays: [Display]) throws -> Outcome? {
         guard let i = displays.index(holding: frame), tiles.tiled.contains(displays[i].id),
               let id = tiles.known.first(where: { $0.value.window == window })?.key, var tile = tiles.known[id] else { return nil }
         let display = displays[i]
@@ -440,7 +443,7 @@ extension WindowMover {
                 tile.earlier = frame
             }
             tiles.known[id] = tile
-            return true
+            return tile.isFloating ? .floats : .tilesAgain
         }
         if tile.isFloating || action == .nextDisplay { return nil }
         let shown = tiles.shown.filter { tiles.known[$0.id]?.isFloating == false && displays.index(holding: $0.frame) == i }.map(\.id)
@@ -451,9 +454,9 @@ extension WindowMover {
         case .rightHalf where count > 1: order.resize(by: 0.05, count: count, on: display)
         case .maximise: order.fill(id, among: shown)
         case .restore where order.filling.contains(id): order.restore(id)
-        default: return false
+        default: return .cannotMove
         }
-        return true
+        return .moved
     }
 
     private static var isLocked: Bool {

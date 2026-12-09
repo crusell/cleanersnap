@@ -54,6 +54,14 @@ final class Settings {
         }
     }
 
+    /// Bundle identifiers of apps whose new windows float on tiled displays.
+    @ObservationIgnored var floatingApps: Set<String> {
+        didSet {
+            defaults.set(floatingApps.sorted(), forKey: "FloatingApps")
+            onChange()
+        }
+    }
+
     @ObservationIgnored var guideSeen: Bool {
         didSet { defaults.set(guideSeen, forKey: "GuideSeen") }
     }
@@ -77,6 +85,7 @@ final class Settings {
         halves = (defaults.array(forKey: "HalfSizes") as? [Int]).flatMap { Split($0, count: 2) } ?? .halves
         thirds = (defaults.array(forKey: "ThirdSizes") as? [Int]).flatMap { Split($0, count: 3) } ?? .thirds
         keptApps = defaults.dictionary(forKey: "KeptApps") as? [String: String] ?? [:]
+        floatingApps = Set(defaults.stringArray(forKey: "FloatingApps") ?? [])
         tiledDisplays = Set(defaults.stringArray(forKey: "TiledDisplays") ?? [])
         snapsByDragging = defaults.object(forKey: "SnapByDragging") as? Bool ?? true
         guideSeen = defaults.bool(forKey: "GuideSeen")

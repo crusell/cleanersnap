@@ -227,6 +227,15 @@ enum Bench {
                 try? await Task.sleep(for: .seconds(1))
                 if !windows().contains(where: { $0.frame.isClose(to: tiles(1)[0]) }) { failures.append("float: \(windows().map(\.frame))") }
                 await check("tile again", half, act(.float))
+                // A new window of an app that floats is left where it opens.
+                tiler.floatingApps = ["only"]
+                send("open")()
+                try? await Task.sleep(for: .seconds(1))
+                if windows().count != 3 || !half.allSatisfy({ frame in windows().contains { $0.frame.isClose(to: frame) } }) {
+                    failures.append("floats when new: \(windows().map(\.frame))")
+                }
+                tiler.floatingApps = []
+                await check("floating closed", half, send("close"))
             }
             await check("\(round) last but one", tiles(1), send("close"))
             await check("\(round) last", [], send("close"))

@@ -13,6 +13,8 @@ final class Tiler {
     var connected: @MainActor () -> [Display] = Displays.current
     /// Bundle identifiers of apps whose new windows go to one display, and its UUID.
     var keptApps: [String: String] = [:]
+    /// Bundle identifiers of apps whose new windows float.
+    var floatingApps: Set<String> = []
     private var uuids: Set<String> = []
     private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
 
@@ -94,7 +96,8 @@ final class Tiler {
         let kept = keptApps.isEmpty ? [:] : apps.compactMapValues { app in
             keptApps[app].flatMap { uuid in connected.first { Self.uuid($0.id) == uuid }?.id }
         }
-        let pass = TilePass(displays: connected, tiled: tiled(connected), apps: Set(apps.keys), kept: kept, released: released,
+        let floating = Set(apps.filter { floatingApps.contains($0.value) }.keys)
+        let pass = TilePass(displays: connected, tiled: tiled(connected), apps: Set(apps.keys), kept: kept, floating: floating, released: released,
                             changedSpace: .now - changedSpace < .seconds(1), closed: closed)
         released = nil
         closed = []

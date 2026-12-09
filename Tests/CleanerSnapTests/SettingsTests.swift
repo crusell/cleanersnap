@@ -29,8 +29,9 @@ import Testing
             settings.snapsByDragging = false
             settings.guideSeen = true
             settings.shortcuts[.centre] = nil
+            settings.floatingApps = ["com.microsoft.Outlook"]
             let read = Settings(defaults)
-            #expect(!read.snapsByDragging && read.guideSeen)
+            #expect(!read.snapsByDragging && read.guideSeen && read.floatingApps == ["com.microsoft.Outlook"])
             #expect(read.shortcuts == settings.shortcuts && read.shortcuts[.centre] == nil)
         }
     }

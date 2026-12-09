@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let isOn = settings.snapsByDragging
         // The benchmarks must leave the user's windows alone.
         tiler.keptApps = settings.keptApps
+        tiler.floatingApps = settings.floatingApps
         tiler.set(trusted && !SystemTiling.isStageManagerOn && !Bench.isRunning ? settings.tiledDisplays : [])
         tap.set(paused: !isOn || tiling.pausesDragging, tiling: tiling, tiled: tiler.displays)
         var tapFailed = false
@@ -105,9 +106,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func perform(_ action: SnapAction) {
         // The menu does not activate CleanerSnap, so the app in front is still the one the user was in.
         // Its own windows are left alone: asking itself through Accessibility would run AppKit off the main thread.
-        guard access.check(), let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else {
-            return NSSound.beep()
-        }
+        let app = NSWorkspace.shared.frontmostApplication
+        guard access.check(), let pid = app?.processIdentifier, pid != getpid() else { return NSSound.beep() }
         let displays = Displays.current()
         if action.isSwitch {
             return mover.findDisplay(pid: pid, displays: displays) { display in
@@ -117,6 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         mover.perform(action, pid: pid, displays: displays) { outcome in
             DispatchQueue.main.async {
                 if outcome == .cannotMove { NSSound.beep() }
+                // New windows of the app follow the last one floated or tiled again.
+                if let id = app?.bundleIdentifier, outcome == .floats || outcome == .tilesAgain {
+                    if outcome == .floats { self.settings.floatingApps.insert(id) } else { self.settings.floatingApps.remove(id) }
+                }
                 self.tiler.poke(after: 0)
             }
         }

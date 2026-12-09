@@ -12,6 +12,8 @@ actor WindowMover {
         case cannotMove
         /// The job waited so long behind a hung app that moving a window now would surprise.
         case stale
+        /// The window floats now, or is tiled again.
+        case floats, tilesAgain
     }
 
     private struct NotAnswering: Error {}
@@ -64,8 +66,7 @@ actor WindowMover {
         let asked = ContinuousClock.now
         onQueue { mover in
             guard .now - asked < .seconds(1) else { return done(.stale) }
-            let moved = mover.answering(pid) { try mover.move(action, pid: pid, displays: displays) }
-            done(moved == true ? .moved : .cannotMove)
+            done(mover.answering(pid) { try mover.move(action, pid: pid, displays: displays) } ?? .cannotMove)
         }
     }
 
@@ -131,22 +132,22 @@ actor WindowMover {
 
     // MARK: Moving
 
-    private func move(_ action: SnapAction, pid: pid_t, displays: [Display]) throws -> Bool {
+    private func move(_ action: SnapAction, pid: pid_t, displays: [Display]) throws -> Outcome {
         let app = AXUIElementCreateApplication(pid)
         guard let window: AXUIElement = try value(app, kAXFocusedWindowAttribute),
-              try isMovable(window), let current = try frame(of: window) else { return false }
+              try isMovable(window), let current = try frame(of: window) else { return .cannotMove }
         if let done = try tile(action, window, at: current, displays: displays) { return done }
         let snappedTo = table.target(for: window, at: current)
         guard let (target, display) = Targets.destination(for: action, frame: current, snappedTo: snappedTo,
                                                           earlier: table.earlier(for: window), displays: displays)
-        else { return false }
+        else { return .cannotMove }
 
         // Centring, or taking a free window to the next display, is not a snap: dragging it later must not resize it.
         let snaps = Targets.rect(for: action, on: display) != nil || action == .nextDisplay && snappedTo != nil
         let move = Move(window: window, pid: pid, target: target, display: display,
                         resizes: try action != .centre && isSettable(window, kAXSizeAttribute), snapsFrom: snaps ? current : nil)
         if start(move), action == .restore { table.remove(window) }
-        return true
+        return .moved
     }
 
     func isMovable(_ window: AXUIElement) throws -> Bool {
