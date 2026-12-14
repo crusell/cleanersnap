@@ -26,7 +26,7 @@ var opened: [NSWindow] = []
 
 func run(_ command: String) {
     switch command {
-    case "open", "tab", "big":
+    case "open", "tab", "big", "panel":
         let new = NSWindow(contentRect: NSRect(x: 200 + 30 * opened.count, y: 300, width: 500, height: 350),
                            styleMask: window.styleMask, backing: .buffered, defer: false)
         new.isReleasedWhenClosed = false
@@ -37,6 +37,8 @@ func run(_ command: String) {
             last.tabbingMode = .preferred
             last.addTabbedWindow(new, ordered: .above)
         }
+        // Like Finder's copy window: resizable, but it cannot be zoomed.
+        if command == "panel" { new.standardWindowButton(.zoomButton)?.isEnabled = false }
         opened.append(new)
         new.makeKeyAndOrderFront(nil)
     case "switch":

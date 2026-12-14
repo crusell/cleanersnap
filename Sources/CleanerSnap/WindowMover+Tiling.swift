@@ -280,7 +280,10 @@ extension WindowMover {
     }
 
     private func isTileable(_ window: AXUIElement) throws -> Bool {
-        try isMovable(window) && isSettable(window, kAXSizeAttribute)
+        guard try isMovable(window), try isSettable(window, kAXSizeAttribute) else { return false }
+        // Panels such as Finder's copy window can be resized but not zoomed. A window without the button is tiled.
+        let zoom: AXUIElement? = try value(window, kAXZoomButtonAttribute)
+        return try zoom.map { try value($0, kAXEnabledAttribute) != false } ?? true
     }
 
     /// Each tab is a window of its own, and only the selected one is on screen.

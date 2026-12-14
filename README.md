@@ -74,7 +74,7 @@ Press ⌃⌥T and the windows on that display arrange themselves: one main windo
 - A display that is taller than it is wide works the same way with three rows.
 - A window that cannot get as small as its share gets more room. If there is not enough for all, windows overlap.
 - Float a window and new windows of its app float too, also after a restart. Tile one again and they are tiled again.
-- Dialogs and windows of a fixed size float.
+- Dialogs, windows of a fixed size and windows that cannot be zoomed, such as Finder's copy window, float.
 - Each Space has its own arrangement. Windows cannot be sent to another Space, and a floating window does not stay on top: macOS has no public way to do either.
 - Not available with Stage Manager on.
 

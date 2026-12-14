@@ -236,6 +236,13 @@ enum Bench {
                 }
                 tiler.floatingApps = []
                 await check("floating closed", half, send("close"))
+                // Nor is a window that cannot be zoomed.
+                send("panel")()
+                try? await Task.sleep(for: .seconds(1))
+                if windows().count != 3 || !half.allSatisfy({ frame in windows().contains { $0.frame.isClose(to: frame) } }) {
+                    failures.append("panel: \(windows().map(\.frame))")
+                }
+                await check("panel closed", half, send("close"))
             }
             await check("\(round) last but one", tiles(1), send("close"))
             await check("\(round) last", [], send("close"))
